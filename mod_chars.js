@@ -5,34 +5,11 @@ import {
   saveJson,
   getContextSafe,
   hookSearchAutoExpand,
-  openModal,
   createFolderHeader,
 } from './utils.js';
 
 let charLayoutSig = '';
 let charOrigSeq = 0;
-let wiModule = null;
-let wiLoadStarted = false;
-
-function ensureWorldInfoLoaded(onLoaded) {
-  if (wiModule || wiLoadStarted) return;
-  wiLoadStarted = true;
-  (async () => {
-    const candidates = [
-      new URL('../../../world-info.js', import.meta.url).href,
-      new URL('/scripts/world-info.js', location.origin).href,
-    ];
-    for (const url of candidates) {
-      try {
-        wiModule = await import(url);
-        if (wiModule) {
-          onLoaded?.();
-          return;
-        }
-      } catch (_) {}
-    }
-  })();
-}
 
 export function resetCharSig() {
   charLayoutSig = '';
@@ -44,93 +21,6 @@ function loadCharState() {
     mode: s.mode === 'native' ? 'native' : 'tag',
     order: Array.isArray(s.order) ? s.order : [],
     collapsed: s.collapsed && typeof s.collapsed === 'object' ? s.collapsed : {},
-  };
-}
-
-function getCharLoreInfo(ctx, chid, isGroup, gridId) {
-  if (isGroup) {
-    const grp = ctx?.groups?.find((g) => String(g.id) === String(gridId));
-    const members = Array.isArray(grp?.members) ? grp.members : [];
-    const books = new Set();
-    members.forEach((avatar) => {
-      const ch = ctx?.characters?.find((c) => c.avatar === avatar);
-      const w = ch?.data?.extensions?.world || ch?.extensions?.world || ch?.world;
-      if (w) books.add(w);
-    });
-    return { primary: '', extras: Array.from(books), chatBook: '', isGroup: true };
-  }
-
-  const ch = ctx?.characters?.[chid];
-  if (!ch) return { primary: '', extras: [], chatBook: '', isGroup: false };
-
-  const primary = ch.data?.extensions?.world || ch.extensions?.world || ch.world || '';
-  const charLoreArr =
-    wiModule?.world_info?.charLore ||
-    ctx?.worldInfo?.charLore ||
-    ctx?.extensionSettings?.world_info?.charLore ||
-    window.world_info?.charLore ||
-    [];
-  const bareName = String(ch.avatar || '').replace(/\.[^.]+$/, '');
-  const loreEntry = Array.isArray(charLoreArr)
-    ? charLoreArr.find((e) => e && (e.name === bareName || e.name === ch.avatar))
-    : null;
-  const extras = Array.isArray(loreEntry?.extraBooks) ? loreEntry.extraBooks.filter(Boolean) : [];
-
-  let chatBook = '';
-  if (String(ctx?.characterId) === String(chid)) {
-    chatBook = ctx?.chatMetadata?.world_info || '';
-  } else {
-    const wCache = loadJson(KEYS.CHAR_WORLD_CACHE, {});
-    chatBook = wCache[ch.avatar] || '';
-  }
-
-  return { primary, extras, chatBook, isGroup: false };
-}
-
-function attachWorldBadgeToCard(cardEl, ctx) {
-  const isGroup = cardEl.classList.contains('group_select');
-  const chid = cardEl.getAttribute('chid');
-  const gridId = cardEl.getAttribute('grid');
-  const info = getCharLoreInfo(ctx, chid, isGroup, gridId);
-  const hasAny = Boolean(info.primary || info.extras.length > 0 || info.chatBook);
-
-  let pill = cardEl.querySelector('.aviana-wb-pill');
-  if (!hasAny) {
-    if (pill) pill.remove();
-    return;
-  }
-
-  const firstBook = info.primary || info.extras[0] || info.chatBook;
-  const prefix = info.primary ? '主:' : info.extras.length ? (info.isGroup ? '成员:' : '附:') : '聊:';
-  const extraCnt = (info.primary ? 1 : 0) + info.extras.length + (info.chatBook ? 1 : 0) - 1;
-  const labelText = `📚 ${prefix}${firstBook}${extraCnt > 0 ? ` (+${extraCnt})` : ''}`;
-
-  if (!pill) {
-    pill = document.createElement('div');
-    pill.className = 'aviana-wb-pill';
-    // 放到 .character_select_container 末尾（Tags 下面），避免被 .character_name_block 网格遮挡
-    const anchor =
-      cardEl.querySelector('.character_select_container') ||
-      cardEl.querySelector('.ch_name')?.parentElement ||
-      cardEl;
-    anchor.appendChild(pill);
-  }
-
-  if (pill.textContent !== labelText) pill.textContent = labelText;
-
-  pill.onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const charName = cardEl.querySelector('.ch_name')?.textContent?.trim() || '角色世界书';
-    openModal({
-      title: `📚 ${charName}`,
-      desc: '点击“关闭”返回。注：聊天世界书仅在打开过对应对话时可读取。',
-      sections: [
-        { title: '主世界书', items: info.primary ? [info.primary] : [] },
-        { title: info.isGroup ? '群成员绑定的世界书' : '附加世界书', items: info.extras },
-        { title: '当前 / 最近聊天世界书', items: info.chatBook ? [info.chatBook] : [] },
-      ],
-    });
   };
 }
 
@@ -186,16 +76,7 @@ function resolveCardTags(el, ctx, tagById, tagMap) {
   return { entityId: entityId || el.getAttribute('chid') || el.getAttribute('grid') || '', tags: result };
 }
 
-export function processCharacterList(enableGrouping, enableWorldBadge, onRefresh) {
-  document.body.classList.toggle('aviana-hide-wb-badges', !enableWorldBadge);
-
-  if (enableWorldBadge) {
-    ensureWorldInfoLoaded(() => {
-      charLayoutSig = '';
-      onRefresh();
-    });
-  }
-
+export function processCharacterList(enableGrouping, onRefresh) {
   const list = document.getElementById('rm_print_characters_block');
   if (!list) return;
 
@@ -208,7 +89,6 @@ export function processCharacterList(enableGrouping, enableWorldBadge, onRefresh
 
   realCards.forEach((el) => {
     if (!el.dataset.avianaOrigIdx) el.dataset.avianaOrigIdx = String(++charOrigSeq);
-    if (enableWorldBadge) attachWorldBadgeToCard(el, ctx);
   });
 
   const parent = list.parentElement;
@@ -354,12 +234,10 @@ export function processCharacterList(enableGrouping, enableWorldBadge, onRefresh
         const clone = c.el.cloneNode(true);
         clone.dataset.avianaClone = '1';
         clone.addEventListener('click', (e) => {
-          if (e.target.closest('.aviana-wb-pill')) return;
           e.preventDefault();
           e.stopPropagation();
           c.el.click();
         });
-        if (enableWorldBadge) attachWorldBadgeToCard(clone, ctx);
         nodeToPlace = clone;
       } else {
         usedOrig.add(c.el);

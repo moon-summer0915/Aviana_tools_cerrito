@@ -155,7 +155,6 @@ async function mountExtensionPanel() {
 
   bindCb('aviana_cb_chat', 'enableChatHistory');
   bindCb('aviana_cb_char', 'enableCharGrouping');
-  bindCb('aviana_cb_wb', 'enableCharWorldBadge');
   bindCb('aviana_cb_persona', 'enablePersonaGrouping');
   bindCb('aviana_cb_regex', 'enableRegexCollapse');
   bindCb('aviana_cb_wi', 'enableWorldInfoFold');
@@ -258,7 +257,7 @@ async function refreshAll() {
   recordCurrentChatState();
   bindTargetObservers();
   processChatHistory(s.enableChatHistory, refreshAll);
-  processCharacterList(s.enableCharGrouping, s.enableCharWorldBadge, refreshAll);
+  processCharacterList(s.enableCharGrouping, refreshAll);
   processPersonaList(s.enablePersonaGrouping, refreshAll);
   processRegexPanel(s.enableRegexCollapse);
   processMaskTool(s.enableMaskTool);

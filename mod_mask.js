@@ -176,6 +176,9 @@ function ensurePopupEl() {
 
   popup.appendChild(swatchRow);
   popup.appendChild(ctrlRow);
+  ['pointerdown', 'touchstart', 'mousedown'].forEach((evt) => {
+    popup.addEventListener(evt, (e) => e.stopPropagation());
+  });
   document.body.appendChild(popup);
   return popup;
 }
@@ -242,11 +245,12 @@ function checkTextSelection() {
   if (rect.width === 0 && rect.height === 0) return;
 
   const popup = ensurePopupEl();
-  let top = rect.bottom + window.scrollY + 12;
-  if (rect.bottom + 95 > window.innerHeight) {
-    top = Math.max(10, rect.top + window.scrollY - 88);
+  // 使用 fixed 视口坐标（无需 window.scrollY，彻底适配手机端内滚动容器）
+  let top = rect.bottom + 14;
+  if (top + 96 > window.innerHeight) {
+    top = Math.max(10, rect.top - 94);
   }
-  let left = rect.left + window.scrollX + rect.width / 2 - 118;
+  let left = rect.left + rect.width / 2 - 118;
   left = Math.min(window.innerWidth - 246, Math.max(10, left));
 
   popup.style.top = `${top}px`;
@@ -258,11 +262,11 @@ export function syncMaskButtonsState() {
   const panelBtn = document.getElementById('aviana_mask_panel_toggle');
   if (panelBtn) {
     panelBtn.classList.toggle('is-active', MASK_STATE.isMaskActive);
-    panelBtn.textContent = MASK_STATE.isMaskActive ? '🔓 复原打码' : '📷 截图打码/恢复';
+    panelBtn.textContent = MASK_STATE.isMaskActive ? '🔓 正在打码中（点此复原）' : '📷 截图打码/恢复';
   }
   const menuText = document.querySelector('#aviana_mask_menu_toggle span');
   const menuIcon = document.querySelector('#aviana_mask_menu_toggle i');
-  if (menuText) menuText.textContent = MASK_STATE.isMaskActive ? '复原打码（当前已打码）' : '截图打码 / 恢复';
+  if (menuText) menuText.textContent = MASK_STATE.isMaskActive ? '复原打码（打码模式开启中）' : '截图打码 / 恢复';
   if (menuIcon) menuIcon.className = MASK_STATE.isMaskActive ? 'fa-solid fa-unlock' : 'fa-solid fa-camera';
 }
 
@@ -433,11 +437,15 @@ function bindGlobalEventsOnce() {
   MASK_STATE.eventsBound = true;
 
   let selTimer = 0;
-  document.addEventListener('selectionchange', () => {
+  const triggerSelectionCheck = (delay = 160) => {
     if (!MASK_STATE.enabled || !MASK_STATE.isMaskActive) return;
     clearTimeout(selTimer);
-    selTimer = setTimeout(checkTextSelection, 200);
-  });
+    selTimer = setTimeout(checkTextSelection, delay);
+  };
+
+  document.addEventListener('selectionchange', () => triggerSelectionCheck(180));
+  document.addEventListener('touchend', () => triggerSelectionCheck(120));
+  document.addEventListener('mouseup', () => triggerSelectionCheck(100));
 
   ['mousedown', 'touchstart'].forEach((evt) => {
     document.addEventListener(evt, (e) => {
@@ -505,7 +513,6 @@ function ensureMagicMenuItems() {
 
 export function processMaskTool(enabled) {
   MASK_STATE.enabled = Boolean(enabled);
-  // 清理旧版悬浮条（防止遮挡聊天文字）
   document.getElementById('aviana-mask-bar')?.remove();
 
   if (!enabled) {
