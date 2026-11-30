@@ -1,0 +1,91 @@
+<div class="aviana-extension-settings">
+  <div id="aviana-ext-drawer" class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+      <b>🛠️ Aviana的奇妙小工具</b>
+      <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+    <div class="inline-drawer-content">
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_chat" />
+        <div>
+          <div>聊天历史增强卡片</div>
+          <div class="aviana-ext-sub">按年月/年份折叠、总楼层、User人设、自定义时间、显示别名</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_char" />
+        <div>
+          <div>角色卡按 Tag 折叠 + 手柄拖动排序</div>
+          <div class="aviana-ext-sub">支持多Tag同步显示、按住 ⋮⋮ 拖动调整顺序</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_wb" />
+        <div>
+          <div>角色卡显示世界书胶囊</div>
+          <div class="aviana-ext-sub">超长自动省略，点击查看主世界书/附加世界书/聊天世界书全称</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_persona" />
+        <div>
+          <div>User 人设分组分页 + 只看当前卡</div>
+          <div class="aviana-ext-sub">按A-Z排列并支持5/10/15/20/全部分组一页，当前使用组置顶</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_regex" />
+        <div>
+          <div>正则面板三大类折叠</div>
+          <div class="aviana-ext-sub">支持一键收起全局正则 / 预设正则 / 角色正则</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_wi" />
+        <div>
+          <div>世界书条目按 [前缀] 折叠</div>
+          <div class="aviana-ext-sub">自动识别 [前缀] / 【前缀】 归组，[通用] 置顶、未分组默认展开</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_mask" />
+        <div>
+          <div>截图隐私打码与遮罩（快捷栏显示按钮）</div>
+          <div class="aviana-ext-sub">开启后在输入框上方快捷栏出现打码/设置按钮，支持划选调色遮罩与无损复原</div>
+        </div>
+      </label>
+
+      <label class="aviana-ext-item">
+        <input type="checkbox" id="aviana_cb_narrow" />
+        <div>
+          <div>脚本与正则列表缩窄（右侧留空防误触）</div>
+          <div class="aviana-ext-sub">缩短脚本和正则条宽度，右边留出滑动安全区，长标题自动换行</div>
+        </div>
+      </label>
+
+      <div id="aviana_narrow_subpanel" class="aviana-narrow-subpanel is-hidden">
+        <div class="aviana-narrow-row">
+          <span>列表宽度：</span>
+          <input type="range" id="aviana_narrow_range" class="aviana-narrow-range" min="60" max="100" step="1" value="90" />
+          <span id="aviana_narrow_val" class="aviana-folder-pill">90%</span>
+        </div>
+        <div class="aviana-narrow-row">
+          <button type="button" class="aviana-btn aviana-btn-mini aviana-narrow-preset" data-w="80">80%</button>
+          <button type="button" class="aviana-btn aviana-btn-mini aviana-narrow-preset" data-w="85">85%</button>
+          <button type="button" class="aviana-btn aviana-btn-mini aviana-narrow-preset" data-w="90">90%</button>
+          <button type="button" class="aviana-btn aviana-btn-mini aviana-narrow-preset" data-w="95">95%</button>
+        </div>
+        <label class="aviana-narrow-row" style="cursor: pointer;">
+          <input type="checkbox" id="aviana_cb_regex_rev" />
+          <span>正则条目左右反转（按钮与名称互换位置）</span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
