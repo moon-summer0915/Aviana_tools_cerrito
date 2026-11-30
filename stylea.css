@@ -1,0 +1,10 @@
+body:not(.aviana-hide-wb-badges) #rm_print_characters_block .character_select,
+body:not(.aviana-hide-wb-badges) #rm_print_characters_block .group_select {
+  height: auto !important;
+  max-height: none !important;
+}
+body:not(.aviana-hide-wb-badges) #rm_print_characters_block .character_select_container {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}

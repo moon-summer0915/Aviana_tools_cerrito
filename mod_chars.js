@@ -11,6 +11,28 @@ import {
 
 let charLayoutSig = '';
 let charOrigSeq = 0;
+let wiModule = null;
+let wiLoadStarted = false;
+
+function ensureWorldInfoLoaded(onLoaded) {
+  if (wiModule || wiLoadStarted) return;
+  wiLoadStarted = true;
+  (async () => {
+    const candidates = [
+      new URL('../../../world-info.js', import.meta.url).href,
+      new URL('/scripts/world-info.js', location.origin).href,
+    ];
+    for (const url of candidates) {
+      try {
+        wiModule = await import(url);
+        if (wiModule) {
+          onLoaded?.();
+          return;
+        }
+      } catch (_) {}
+    }
+  })();
+}
 
 export function resetCharSig() {
   charLayoutSig = '';
@@ -32,7 +54,7 @@ function getCharLoreInfo(ctx, chid, isGroup, gridId) {
     const books = new Set();
     members.forEach((avatar) => {
       const ch = ctx?.characters?.find((c) => c.avatar === avatar);
-      const w = ch?.data?.extensions?.world || ch?.world;
+      const w = ch?.data?.extensions?.world || ch?.extensions?.world || ch?.world;
       if (w) books.add(w);
     });
     return { primary: '', extras: Array.from(books), chatBook: '', isGroup: true };
@@ -41,8 +63,9 @@ function getCharLoreInfo(ctx, chid, isGroup, gridId) {
   const ch = ctx?.characters?.[chid];
   if (!ch) return { primary: '', extras: [], chatBook: '', isGroup: false };
 
-  const primary = ch.data?.extensions?.world || ch.world || '';
+  const primary = ch.data?.extensions?.world || ch.extensions?.world || ch.world || '';
   const charLoreArr =
+    wiModule?.world_info?.charLore ||
     ctx?.worldInfo?.charLore ||
     ctx?.extensionSettings?.world_info?.charLore ||
     window.world_info?.charLore ||
@@ -85,8 +108,9 @@ function attachWorldBadgeToCard(cardEl, ctx) {
   if (!pill) {
     pill = document.createElement('div');
     pill.className = 'aviana-wb-pill';
+    // 放到 .character_select_container 末尾（Tags 下面），避免被 .character_name_block 网格遮挡
     const anchor =
-      cardEl.querySelector('.character_name_block') ||
+      cardEl.querySelector('.character_select_container') ||
       cardEl.querySelector('.ch_name')?.parentElement ||
       cardEl;
     anchor.appendChild(pill);
@@ -164,6 +188,13 @@ function resolveCardTags(el, ctx, tagById, tagMap) {
 
 export function processCharacterList(enableGrouping, enableWorldBadge, onRefresh) {
   document.body.classList.toggle('aviana-hide-wb-badges', !enableWorldBadge);
+
+  if (enableWorldBadge) {
+    ensureWorldInfoLoaded(() => {
+      charLayoutSig = '';
+      onRefresh();
+    });
+  }
 
   const list = document.getElementById('rm_print_characters_block');
   if (!list) return;

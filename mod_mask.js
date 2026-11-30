@@ -14,6 +14,10 @@ const MASK_STATE = {
   eventsBound: false,
 };
 
+export function isMaskCurrentlyActive() {
+  return MASK_STATE.isMaskActive;
+}
+
 function hexToRgba(hex, alpha) {
   let c = String(hex || '#000000').replace('#', '');
   if (c.length === 3) c = c.split('').map((x) => x + x).join('');
@@ -250,17 +254,22 @@ function checkTextSelection() {
   popup.style.display = 'flex';
 }
 
-function updateQuickBarButton() {
-  const toggleBtn = document.getElementById('aviana-mask-toggle-btn');
-  if (!toggleBtn) return;
-  toggleBtn.classList.toggle('is-active', MASK_STATE.isMaskActive);
-  toggleBtn.textContent = MASK_STATE.isMaskActive ? '🔓 复原打码' : '📷 截图打码/恢复';
+export function syncMaskButtonsState() {
+  const panelBtn = document.getElementById('aviana_mask_panel_toggle');
+  if (panelBtn) {
+    panelBtn.classList.toggle('is-active', MASK_STATE.isMaskActive);
+    panelBtn.textContent = MASK_STATE.isMaskActive ? '🔓 复原打码' : '📷 截图打码/恢复';
+  }
+  const menuText = document.querySelector('#aviana_mask_menu_toggle span');
+  const menuIcon = document.querySelector('#aviana_mask_menu_toggle i');
+  if (menuText) menuText.textContent = MASK_STATE.isMaskActive ? '复原打码（当前已打码）' : '截图打码 / 恢复';
+  if (menuIcon) menuIcon.className = MASK_STATE.isMaskActive ? 'fa-solid fa-unlock' : 'fa-solid fa-camera';
 }
 
-async function toggleGlobalMask() {
+export async function toggleGlobalMask() {
   MASK_STATE.isMaskActive = !MASK_STATE.isMaskActive;
   hidePopup();
-  updateQuickBarButton();
+  syncMaskButtonsState();
 
   if (MASK_STATE.isMaskActive) {
     applyMaskToAll();
@@ -276,7 +285,7 @@ async function toggleGlobalMask() {
   }
 }
 
-function openMaskSettingsModal() {
+export function openMaskSettingsModal() {
   document.getElementById('aviana-modal-dialog')?.remove();
 
   const dialog = document.createElement('dialog');
@@ -451,55 +460,57 @@ function bindGlobalEventsOnce() {
   });
 }
 
-function ensureQuickBarButtons() {
-  const formSheld = document.getElementById('form_sheld');
-  const sendForm = document.getElementById('send_form');
-  if (!formSheld || !sendForm) return;
-  if (document.getElementById('aviana-mask-bar')) {
-    updateQuickBarButton();
-    return;
+function closeMagicMenuIfOpen() {
+  const menu = document.getElementById('extensionsMenu');
+  if (menu && menu.offsetParent !== null) {
+    document.getElementById('extensionsMenuButton')?.click();
+  }
+}
+
+function ensureMagicMenuItems() {
+  const menu = document.getElementById('extensionsMenu');
+  if (!menu) return;
+
+  if (!document.getElementById('aviana_mask_menu_toggle')) {
+    const item = document.createElement('div');
+    item.id = 'aviana_mask_menu_toggle';
+    item.className = 'list-group-item flex-container flexGap5 interactable';
+    item.tabIndex = 0;
+    item.innerHTML = '<i class="fa-solid fa-camera"></i><span>截图打码 / 恢复</span>';
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMagicMenuIfOpen();
+      toggleGlobalMask();
+    });
+    menu.appendChild(item);
   }
 
-  const bar = document.createElement('div');
-  bar.id = 'aviana-mask-bar';
-  bar.className = 'aviana-mask-bar';
-
-  const toggleBtn = document.createElement('button');
-  toggleBtn.id = 'aviana-mask-toggle-btn';
-  toggleBtn.type = 'button';
-  toggleBtn.className = 'aviana-btn aviana-mask-qr-btn';
-  toggleBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleGlobalMask();
-  });
-
-  const setBtn = document.createElement('button');
-  setBtn.type = 'button';
-  setBtn.className = 'aviana-btn aviana-mask-qr-btn';
-  setBtn.textContent = '⚙️ 打码设置';
-  setBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openMaskSettingsModal();
-  });
-
-  bar.appendChild(toggleBtn);
-  bar.appendChild(setBtn);
-
-  const qrBar = document.getElementById('qr--bar');
-  if (qrBar && qrBar.parentElement === formSheld) {
-    qrBar.after(bar);
-  } else {
-    formSheld.insertBefore(bar, sendForm);
+  if (!document.getElementById('aviana_mask_menu_settings')) {
+    const setItem = document.createElement('div');
+    setItem.id = 'aviana_mask_menu_settings';
+    setItem.className = 'list-group-item flex-container flexGap5 interactable';
+    setItem.tabIndex = 0;
+    setItem.innerHTML = '<i class="fa-solid fa-gear"></i><span>打码名单设置</span>';
+    setItem.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMagicMenuIfOpen();
+      openMaskSettingsModal();
+    });
+    menu.appendChild(setItem);
   }
-  updateQuickBarButton();
+  syncMaskButtonsState();
 }
 
 export function processMaskTool(enabled) {
   MASK_STATE.enabled = Boolean(enabled);
+  // 清理旧版悬浮条（防止遮挡聊天文字）
+  document.getElementById('aviana-mask-bar')?.remove();
+
   if (!enabled) {
-    document.getElementById('aviana-mask-bar')?.remove();
+    document.getElementById('aviana_mask_menu_toggle')?.remove();
+    document.getElementById('aviana_mask_menu_settings')?.remove();
     hidePopup();
     if (MASK_STATE.isMaskActive) {
       MASK_STATE.isMaskActive = false;
@@ -509,7 +520,8 @@ export function processMaskTool(enabled) {
   }
 
   bindGlobalEventsOnce();
-  ensureQuickBarButtons();
+  ensureMagicMenuItems();
+  syncMaskButtonsState();
 }
 
 export function onMaskMessageRendered(messageId) {
@@ -521,5 +533,5 @@ export function onMaskMessageRendered(messageId) {
 export function onMaskChatChanged() {
   MASK_STATE.isMaskActive = false;
   hidePopup();
-  updateQuickBarButton();
+  syncMaskButtonsState();
 }

@@ -11,9 +11,15 @@ import { recordCurrentChatState, processChatHistory, resetChatSig } from './mod_
 import { processCharacterList, resetCharSig } from './mod_chars.js';
 import { processPersonaList, resetPersonaSig } from './mod_persona.js';
 import { processWorldInfo } from './mod_worldinfo.js';
-import { processMaskTool, onMaskMessageRendered, onMaskChatChanged } from './mod_mask.js';
+import {
+  processMaskTool,
+  onMaskMessageRendered,
+  onMaskChatChanged,
+  toggleGlobalMask,
+  openMaskSettingsModal,
+  syncMaskButtonsState,
+} from './mod_mask.js';
 
-// ==================== 正则三大类折叠 ====================
 function isRegexRowEnabled(row) {
   const disableCb = row.querySelector('input.disable_regex');
   if (disableCb) return !disableCb.checked;
@@ -116,7 +122,6 @@ function processRegexPanel(enabled) {
   });
 }
 
-// ==================== 扩展设置面板加载 ====================
 async function mountExtensionPanel() {
   const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
   if (!container || document.getElementById('aviana-ext-drawer')) return;
@@ -154,7 +159,23 @@ async function mountExtensionPanel() {
   bindCb('aviana_cb_persona', 'enablePersonaGrouping');
   bindCb('aviana_cb_regex', 'enableRegexCollapse');
   bindCb('aviana_cb_wi', 'enableWorldInfoFold');
-  bindCb('aviana_cb_mask', 'enableMaskTool');
+
+  const maskSubPanel = document.getElementById('aviana_mask_subpanel');
+  if (maskSubPanel) maskSubPanel.classList.toggle('is-hidden', !settings.enableMaskTool);
+  document.getElementById('aviana_mask_panel_toggle')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleGlobalMask();
+  });
+  document.getElementById('aviana_mask_panel_settings')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openMaskSettingsModal();
+  });
+  bindCb('aviana_cb_mask', 'enableMaskTool', (checked) => {
+    maskSubPanel?.classList.toggle('is-hidden', !checked);
+  });
+  syncMaskButtonsState();
 
   const subPanel = document.getElementById('aviana_narrow_subpanel');
   const range = document.getElementById('aviana_narrow_range');
@@ -200,7 +221,6 @@ async function mountExtensionPanel() {
   });
 }
 
-// ==================== 精准容器监听（聊天时零占用） ====================
 const observedNodes = new WeakSet();
 const activeObservers = [];
 let rafPending = false;
@@ -246,7 +266,6 @@ async function refreshAll() {
   activeObservers.forEach((o) => o.takeRecords());
 }
 
-// ==================== 启动入口 ====================
 (async function init() {
   applyNarrowSettings(loadToolSettings());
   await mountExtensionPanel();
@@ -269,6 +288,12 @@ async function refreshAll() {
       mountExtensionPanel();
       refreshAll();
     }, 80);
+  });
+
+  document.getElementById('extensionsMenuButton')?.addEventListener('click', () => {
+    setTimeout(() => {
+      processMaskTool(loadToolSettings().enableMaskTool);
+    }, 30);
   });
 
   const ctx = getContextSafe();

@@ -56,10 +56,17 @@
       <label class="aviana-ext-item">
         <input type="checkbox" id="aviana_cb_mask" />
         <div>
-          <div>截图隐私打码与遮罩（快捷栏显示按钮）</div>
-          <div class="aviana-ext-sub">开启后在输入框上方快捷栏出现打码/设置按钮，支持划选调色遮罩与无损复原</div>
+          <div>截图隐私打码与遮罩（魔法棒菜单 + 下方操作）</div>
+          <div class="aviana-ext-sub">开启后在聊天输入框旁 🪄 魔法棒菜单及下方均可一键打码与设置名单</div>
         </div>
       </label>
+
+      <div id="aviana_mask_subpanel" class="aviana-narrow-subpanel is-hidden">
+        <div class="aviana-narrow-row">
+          <button type="button" id="aviana_mask_panel_toggle" class="aviana-btn">📷 截图打码/恢复</button>
+          <button type="button" id="aviana_mask_panel_settings" class="aviana-btn">⚙️ 打码设置</button>
+        </div>
+      </div>
 
       <label class="aviana-ext-item">
         <input type="checkbox" id="aviana_cb_narrow" />
