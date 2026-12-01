@@ -49,17 +49,6 @@ const BODY_SNIPPET = `${BODY_START}
 <div id="aviana-splash-root" style="display:none;"></div>
 <style id="aviana-splash-style">
   #aviana-splash-root {
-    position: fixed;
-    inset: 0;
-    z-index: 2147483640;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 18px;
-    background: var(--av-bg, #181a22);
-    background-size: cover;
-    background-position: center;
-    color: var(--av-fg, #f0f2f5);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     transition: opacity 0.45s ease;
     overflow: hidden;
@@ -70,7 +59,7 @@ const BODY_SNIPPET = `${BODY_START}
   #aviana-splash-root * { box-sizing: border-box; }
   .av-sp-bgmask {
     position: absolute; inset: 0;
-    background: rgba(0, 0, 0, 0.28);
+    background: rgba(0, 0, 0, 0.25);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     pointer-events: none;
@@ -80,9 +69,9 @@ const BODY_SNIPPET = `${BODY_START}
     width: 100%; max-width: 400px;
     border-radius: 18px;
     padding: 18px 16px;
-    background: var(--av-card, rgba(255, 255, 255, 0.12));
-    border: 1px solid var(--av-bd, rgba(255, 255, 255, 0.25));
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+    background: var(--av-card, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.28));
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     display: flex; flex-direction: column; gap: 12px;
@@ -161,14 +150,45 @@ const BODY_SNIPPET = `${BODY_START}
 
   var mode = cfg.mode || 'book';
   var theme = cfg.theme || {};
-  if (theme.bg) root.style.setProperty('--av-bg', theme.bg);
-  if (theme.fg) root.style.setProperty('--av-fg', theme.fg);
-  if (theme.bd) root.style.setProperty('--av-bd', theme.bd);
-  if (theme.ac) root.style.setProperty('--av-ac', theme.ac);
+  var bg = theme.bg || '#181a22';
+  var fg = theme.fg || '#f0f2f5';
+  var bd = theme.bd || 'rgba(128,128,128,0.3)';
+  var ac = theme.ac || '#4691f5';
+
+  // 直接挂载到 <html> 根元素并内联全屏置顶样式，彻底脱离 body 与 #sheld 的遮挡
+  document.documentElement.appendChild(root);
+  root.style.cssText = [
+    'position:fixed!important',
+    'top:0!important',
+    'left:0!important',
+    'right:0!important',
+    'bottom:0!important',
+    'width:100vw!important',
+    'height:100vh!important',
+    'height:100dvh!important',
+    'margin:0!important',
+    'padding:18px!important',
+    'z-index:2147483647!important',
+    'display:flex!important',
+    'align-items:center!important',
+    'justify-content:center!important',
+    'background-color:' + bg + '!important',
+    'background-size:cover!important',
+    'background-position:center!important',
+    'color:' + fg + '!important'
+  ].join(';');
+
+  root.style.setProperty('--av-bg', bg);
+  root.style.setProperty('--av-fg', fg);
+  root.style.setProperty('--av-bd', bd);
+  root.style.setProperty('--av-ac', ac);
+
   if (cfg.bgImage) {
-    root.style.backgroundImage = 'url("' + cfg.bgImage.replace(/"/g, '%22') + '")';
+    root.style.setProperty('background-image', 'url("' + cfg.bgImage.replace(/"/g, '%22') + '")', 'important');
+    var bgMask = document.createElement('div');
+    bgMask.className = 'av-sp-bgmask';
+    root.appendChild(bgMask);
   }
-  root.style.display = 'flex';
 
   var quotes = (Array.isArray(cfg.quotes) && cfg.quotes.length) ? cfg.quotes : [
     '故事正在铺开，请稍候片刻…',
@@ -197,10 +217,6 @@ const BODY_SNIPPET = `${BODY_START}
       if (stEl) stEl.textContent = '✨ 加载完成 · 点右下角进入';
     }
   }
-
-  var bgMask = document.createElement('div');
-  bgMask.className = 'av-sp-bgmask';
-  root.appendChild(bgMask);
 
   var card = document.createElement('div');
   card.className = 'av-sp-card';
@@ -429,7 +445,7 @@ const BODY_SNIPPET = `${BODY_START}
   foot.appendChild(skipEl);
   card.appendChild(foot);
 
-  var sawSplash = false;
+  var sawLoader = false;
   var appReadyFired = false;
   var appReadyHooked = false;
   var goneTicks = 0;
@@ -463,13 +479,13 @@ const BODY_SNIPPET = `${BODY_START}
     }
 
     var sp = document.querySelector('.splash-screen');
-    if (sp) sawSplash = true;
+    if (sp) sawLoader = true;
 
     var pre = document.getElementById('preloader');
     var preGone = !pre || pre.style.display === 'none' || getComputedStyle(pre).display === 'none';
     var spGone = !sp || sp.style.display === 'none' || getComputedStyle(sp).display === 'none';
 
-    if (sawSplash && spGone && preGone && document.readyState === 'complete') {
+    if (sawLoader && spGone && preGone && document.readyState === 'complete') {
       goneTicks++;
       if (goneTicks >= 3) markReady();
     } else {
