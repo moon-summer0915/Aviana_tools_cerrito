@@ -37,7 +37,9 @@ const HEAD_SNIPPET = `${HEAD_START}
 </script>
 <style>
   html.aviana-splash-active #preloader,
-  html.aviana-splash-active .splash-screen {
+  html.aviana-splash-active .splash-screen,
+  html.aviana-splash-active dialog:not(#aviana-splash-root):has(.splash-screen),
+  html.aviana-splash-active dialog:not(#aviana-splash-root):has(.splash-screen)::backdrop {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
@@ -46,17 +48,22 @@ const HEAD_SNIPPET = `${HEAD_START}
 ${HEAD_END}`;
 
 const BODY_SNIPPET = `${BODY_START}
-<div id="aviana-splash-root" style="display:none;"></div>
+<dialog id="aviana-splash-root" style="display:none;"></dialog>
 <style id="aviana-splash-style">
-  #aviana-splash-root {
+  dialog#aviana-splash-root {
+    max-width: none !important;
+    max-height: none !important;
+    border: none !important;
+    outline: none !important;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     transition: opacity 0.45s ease;
     overflow: hidden;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
-  #aviana-splash-root.is-fading { opacity: 0 !important; pointer-events: none !important; }
-  #aviana-splash-root * { box-sizing: border-box; }
+  dialog#aviana-splash-root::backdrop { display: none !important; }
+  dialog#aviana-splash-root.is-fading { opacity: 0 !important; pointer-events: none !important; }
+  dialog#aviana-splash-root * { box-sizing: border-box; }
   .av-sp-bgmask {
     position: absolute; inset: 0;
     background: rgba(0, 0, 0, 0.25);
@@ -80,61 +87,86 @@ const BODY_SNIPPET = `${BODY_START}
   .av-sp-title { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .av-sp-sub { font-size: 12px; opacity: 0.78; }
   .av-sp-book-body {
-    min-height: 220px; display: flex; flex-direction: column; justify-content: center; gap: 10px;
-    padding: 12px; border-radius: 12px;
+    min-height: 255px; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+    padding: 14px 12px; border-radius: 12px;
     background: rgba(128, 128, 128, 0.10);
     border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.25));
   }
   .av-sp-single { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
-  .av-sp-single img { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; border: 2px solid var(--av-ac, #8ab4f8); }
-  .av-sp-char-name { font-size: 16px; font-weight: 700; }
-  .av-sp-quote { font-size: 13px; line-height: 1.55; opacity: 0.9; word-break: break-word; }
+  .av-sp-single img {
+    width: 168px; height: 212px; max-width: 56vw;
+    border-radius: 16px; object-fit: cover;
+    border: 2px solid var(--av-ac, #8ab4f8);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+  .av-sp-char-name { font-size: 17px; font-weight: 700; }
+  .av-sp-quote { font-size: 13.5px; line-height: 1.55; opacity: 0.92; word-break: break-word; }
   .av-sp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .av-sp-grid.is-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .av-sp-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; }
-  .av-sp-cell img { width: 54px; height: 54px; border-radius: 12px; object-fit: cover; border: 1px solid var(--av-bd, rgba(128,128,128,0.35)); }
+  .av-sp-cell img {
+    width: 72px; height: 90px; border-radius: 12px; object-fit: cover;
+    border: 1px solid var(--av-bd, rgba(128,128,128,0.35));
+  }
+  .av-sp-grid.is-6 .av-sp-cell img { width: 62px; height: 78px; border-radius: 10px; }
   .av-sp-cell span { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .av-sp-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .av-sp-btn {
-    padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 12.5px;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px;
     color: inherit; background: rgba(128, 128, 128, 0.14);
     border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.3));
+    touch-action: manipulation;
   }
+  .av-sp-btn:active { transform: scale(0.96); }
   .av-sp-btn.is-primary { background: var(--av-ac, #4691f5); color: #fff; border-color: transparent; font-weight: 600; }
   .av-sp-dots { display: flex; justify-content: center; gap: 8px; padding: 6px 0; }
   .av-sp-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--av-ac, #8ab4f8); }
   .av-sp-dot.filled { background: var(--av-ac, #8ab4f5); }
   .av-sp-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .av-sp-key {
-    padding: 11px 0; border-radius: 12px; font-size: 17px; font-weight: 600; cursor: pointer;
+    padding: 12px 0; border-radius: 12px; font-size: 17px; font-weight: 600; cursor: pointer;
     color: inherit; background: rgba(128, 128, 128, 0.13);
     border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.25));
+    touch-action: manipulation;
   }
-  .av-sp-key:active { transform: scale(0.95); }
+  .av-sp-key:active { transform: scale(0.94); }
   .av-sp-input {
     width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 16px; outline: none;
     color: inherit; background: rgba(128, 128, 128, 0.12);
     border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.35));
   }
   .av-sp-petal-stage {
-    position: relative; height: 210px; border-radius: 12px; overflow: hidden;
+    position: relative; height: 220px; border-radius: 12px; overflow: hidden;
     background: rgba(128, 128, 128, 0.08);
     border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.22));
-    display: flex; align-items: center; justify-content: center; text-align: center; padding: 14px;
+    display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
   }
   .av-sp-petal {
-    position: absolute; font-size: 24px; cursor: pointer;
-    animation: avPetalFall 4.5s linear infinite;
+    position: absolute; font-size: 26px; cursor: pointer;
+    padding: 8px; min-width: 42px; min-height: 42px;
     touch-action: manipulation;
     display: inline-flex; align-items: center; justify-content: center;
+    transition: transform 0.2s ease, opacity 0.2s ease, left 0.45s ease, top 0.45s ease;
+    z-index: 3;
   }
-  .av-sp-petal img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
-  @keyframes avPetalFall {
-    0% { transform: translateY(-25px) rotate(0deg); opacity: 0.95; }
-    100% { transform: translateY(225px) rotate(220deg); opacity: 0.25; }
+  .av-sp-petal img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
+  @keyframes avFloatA {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    50% { transform: translate(24px, -22px) rotate(18deg); }
+    100% { transform: translate(-18px, 18px) rotate(-14deg); }
+  }
+  @keyframes avFloatB {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    50% { transform: translate(-26px, 20px) rotate(-20deg); }
+    100% { transform: translate(20px, -16px) rotate(15deg); }
+  }
+  @keyframes avFloatC {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    50% { transform: translate(16px, 26px) rotate(12deg); }
+    100% { transform: translate(-22px, -20px) rotate(-18deg); }
   }
   .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.85; padding-top: 4px; }
-  .av-sp-skip { text-decoration: underline; cursor: pointer; opacity: 0.75; }
+  .av-sp-skip { text-decoration: underline; cursor: pointer; opacity: 0.78; padding: 4px; touch-action: manipulation; }
 </style>
 <script>
 (function(){
@@ -155,7 +187,6 @@ const BODY_SNIPPET = `${BODY_START}
   var bd = theme.bd || 'rgba(128,128,128,0.3)';
   var ac = theme.ac || '#4691f5';
 
-  // 直接挂载到 <html> 根元素并内联全屏置顶样式，彻底脱离 body 与 #sheld 的遮挡
   document.documentElement.appendChild(root);
   root.style.cssText = [
     'position:fixed!important',
@@ -183,6 +214,16 @@ const BODY_SNIPPET = `${BODY_START}
   root.style.setProperty('--av-bd', bd);
   root.style.setProperty('--av-ac', ac);
 
+  if (typeof root.showModal === 'function') {
+    try { root.showModal(); } catch(e) { root.setAttribute('open', ''); }
+  } else {
+    root.setAttribute('open', '');
+  }
+  root.addEventListener('cancel', function(e){
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
   if (cfg.bgImage) {
     root.style.setProperty('background-image', 'url("' + cfg.bgImage.replace(/"/g, '%22') + '")', 'important');
     var bgMask = document.createElement('div');
@@ -200,12 +241,34 @@ const BODY_SNIPPET = `${BODY_START}
   var lockUnlocked = (mode !== 'lock');
   var dismissed = false;
 
+  // 关键：当酒馆 1.19 自己的 <dialog> 加载框弹出时，立即把我们的 <dialog> 提到顶层，否则所有按钮都会被锁死点不动
+  var topObs = new MutationObserver(function(){
+    if (dismissed || typeof root.showModal !== 'function') return;
+    var dlgs = document.querySelectorAll('dialog[open]');
+    for (var i = 0; i < dlgs.length; i++) {
+      var d = dlgs[i];
+      if (d !== root && !d.dataset.avianaSeenDlg) {
+        d.dataset.avianaSeenDlg = '1';
+        try {
+          if (root.open) root.close();
+          root.showModal();
+        } catch(e) {}
+        break;
+      }
+    }
+  });
+  topObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+
   function dismissSplash() {
     if (dismissed) return;
     dismissed = true;
+    topObs.disconnect();
     root.classList.add('is-fading');
     document.documentElement.classList.remove('aviana-splash-active');
-    setTimeout(function(){ root.remove(); }, 480);
+    setTimeout(function(){
+      try { if (root.open && typeof root.close === 'function') root.close(); } catch(e) {}
+      root.remove();
+    }, 480);
   }
 
   function tryAutoExit() {
@@ -216,6 +279,17 @@ const BODY_SNIPPET = `${BODY_START}
       var stEl = root.querySelector('.av-sp-status');
       if (stEl) stEl.textContent = '✨ 加载完成 · 点右下角进入';
     }
+  }
+
+  function shuffleArr(arr) {
+    var copy = arr.slice();
+    for (var i = copy.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
   }
 
   var card = document.createElement('div');
@@ -237,9 +311,13 @@ const BODY_SNIPPET = `${BODY_START}
   if (mode === 'book') {
     var layout = cfg.bookLayout || 'single';
     var perPage = layout === 'grid6' ? 6 : layout === 'grid4' ? 4 : 1;
-    var list = (layout === 'quotes' || chars.length === 0) ? quotes.map(function(q){ return { isQuote: true, quote: q }; }) : chars;
+    var rawList = (layout === 'quotes' || chars.length === 0)
+      ? quotes.map(function(q){ return { isQuote: true, quote: q }; })
+      : chars;
+    // 每次进入都洗牌，确保上下页切换的是随机角色
+    var list = shuffleArr(rawList);
     var totalPages = Math.max(1, Math.ceil(list.length / perPage));
-    var page = Math.floor(Math.random() * totalPages);
+    var page = 0;
 
     var body = document.createElement('div');
     body.className = 'av-sp-book-body';
@@ -248,11 +326,13 @@ const BODY_SNIPPET = `${BODY_START}
     var nav = document.createElement('div');
     nav.className = 'av-sp-nav';
     var prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
     prevBtn.className = 'av-sp-btn';
     prevBtn.textContent = '◀ 上一页';
     var pageInfo = document.createElement('span');
     pageInfo.className = 'av-sp-sub';
     var nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
     nextBtn.className = 'av-sp-btn';
     nextBtn.textContent = '下一页 ▶';
     nav.appendChild(prevBtn);
@@ -285,10 +365,6 @@ const BODY_SNIPPET = `${BODY_START}
         nm.className = 'av-sp-char-name';
         nm.textContent = c.name;
         wrap.appendChild(nm);
-        var qt = document.createElement('div');
-        qt.className = 'av-sp-quote';
-        qt.textContent = c.quote || quotes[page % quotes.length];
-        wrap.appendChild(qt);
         body.appendChild(wrap);
       } else {
         var grid = document.createElement('div');
@@ -370,6 +446,7 @@ const BODY_SNIPPET = `${BODY_START}
       inp.className = 'av-sp-input';
       inp.placeholder = '输入暗号…';
       var okBtn = document.createElement('button');
+      okBtn.type = 'button';
       okBtn.className = 'av-sp-btn is-primary';
       okBtn.textContent = '解锁进入';
       okBtn.onclick = function(){
@@ -398,11 +475,18 @@ const BODY_SNIPPET = `${BODY_START}
     stage.className = 'av-sp-petal-stage';
     var msg = document.createElement('div');
     msg.className = 'av-sp-quote';
-    msg.textContent = '轻点飘落的小元素，抽取一句随机语录 ✨';
+    msg.textContent = '轻点飘动的小元素，抽取一句随机语录 ✨';
     stage.appendChild(msg);
     card.appendChild(stage);
 
     var icons = (Array.isArray(cfg.petalIcons) && cfg.petalIcons.length) ? cfg.petalIcons : ['🌸', '✨', '🪷', '🫧'];
+    var animNames = ['avFloatA', 'avFloatB', 'avFloatC'];
+
+    function randomSpot(el) {
+      el.style.left = Math.round(6 + Math.random() * 76) + '%';
+      el.style.top = Math.round(6 + Math.random() * 68) + '%';
+    }
+
     for (var i = 0; i < 8; i++) {
       (function(idx){
         var p = document.createElement('span');
@@ -417,16 +501,26 @@ const BODY_SNIPPET = `${BODY_START}
         } else {
           p.textContent = item;
         }
-        p.style.left = (8 + (idx * 11) % 82) + '%';
-        p.style.animationDelay = (idx * 0.55) + 's';
-        p.style.animationDuration = (3.4 + (idx % 3) * 0.9) + 's';
-        p.onclick = function(){
+        randomSpot(p);
+        var aName = animNames[Math.floor(Math.random() * animNames.length)];
+        var dur = (3.6 + Math.random() * 3.0).toFixed(2) + 's';
+        var delay = (-Math.random() * 3).toFixed(2) + 's';
+        p.style.animation = aName + ' ' + dur + ' ease-in-out ' + delay + ' infinite alternate';
+
+        p.addEventListener('pointerdown', function(e){
+          e.preventDefault();
+          e.stopPropagation();
           count++;
           sub.textContent = '已戳 ' + count + ' 次';
           msg.textContent = '“' + quotes[Math.floor(Math.random() * quotes.length)] + '”';
           p.style.opacity = '0.2';
-          setTimeout(function(){ p.style.opacity = ''; }, 400);
-        };
+          p.style.transform = 'scale(1.35)';
+          setTimeout(function(){
+            randomSpot(p);
+            p.style.opacity = '';
+            p.style.transform = '';
+          }, 220);
+        });
         stage.appendChild(p);
       })(i);
     }
