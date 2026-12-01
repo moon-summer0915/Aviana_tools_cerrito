@@ -11,9 +11,9 @@ const DEFAULT_SPLASH = {
   lockHint: '',
   petalIcons: ['🌸', '✨', '🪷', '🫧'],
   quotes: [
-    '故事正在铺开，请稍候片刻…',
-    '风吹过玉兰枝头，世界线正在收束。',
-    '每一次重逢，都是蓄谋已久的开篇。',
+    '写下来才能在体外稳定存在',
+    '年轻时最信的就是未来 自己和自己的未来。',
+    '过不多久我们每个人都会死，何必那么没安全感',
   ],
   theme: {},
 };
@@ -76,24 +76,17 @@ export function syncSplashCache() {
     if (chid !== null && src) domImgs.set(String(chid), src);
   });
 
-  const cached = chars.slice(0, 120).map((ch, idx) => {
-    const rawMes = String(ch.first_mes || ch.description || '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\{\{[^}]+\}\}/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return {
-      name: ch.name || '未命名',
-      img: domImgs.get(String(idx)) || `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar || '')}`,
-      quote: rawMes ? (rawMes.length > 52 ? `${rawMes.slice(0, 52)}…` : rawMes) : '',
-    };
-  });
+  // 只缓存名字与头像，不缓存任何开场白或简介
+  const cached = chars.slice(0, 120).map((ch, idx) => ({
+    name: ch.name || '未命名',
+    img: domImgs.get(String(idx)) || `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar || '')}`,
+  }));
 
   saveJson(KEYS.SPLASH_CHARS, cached);
 }
 
-const TERMUX_INSTALL_CMD = `cd ~/SillyTavern && node "$(find data public -name 'aviana_splash_patch.mjs' 2>/dev/null | head -n 1)"`;
-const TERMUX_RESTORE_CMD = `cd ~/SillyTavern && node "$(find data public -name 'aviana_splash_patch.mjs' 2>/dev/null | head -n 1)" --restore`;
+const TERMUX_INSTALL_CMD = `cd ~/SillyTavern && F=$(find . -maxdepth 6 -name 'aviana_splash_patch*' 2>/dev/null | head -n 1) && [ -n "$F" ] && node "$F" || echo "未找到文件"`;
+const TERMUX_RESTORE_CMD = `cd ~/SillyTavern && F=$(find . -maxdepth 6 -name 'aviana_splash_patch*' 2>/dev/null | head -n 1) && [ -n "$F" ] && node "$F" --restore || echo "未找到文件"`;
 
 export function openSplashConfiguratorModal() {
   document.getElementById('aviana-modal-dialog')?.remove();
@@ -143,7 +136,7 @@ export function openSplashConfiguratorModal() {
   modeSel.className = 'aviana-select';
   modeSel.style.width = '100%';
   [
-    { v: 'book', t: '📖 翻书手账（翻阅角色卡或语录）' },
+    { v: 'book', t: '📖 翻书手账（随机翻阅角色卡或语录）' },
     { v: 'lock', t: '🔐 密码锁 / 暗号解锁' },
     { v: 'petals', t: '🌸 戳飘落元素 / 随机语录互动' },
   ].forEach((o) => {
@@ -159,7 +152,7 @@ export function openSplashConfiguratorModal() {
   layoutSel.className = 'aviana-select';
   layoutSel.style.width = '100%';
   [
-    { v: 'single', t: '一页 1 个角色（大头像 + 名字 + 简介）' },
+    { v: 'single', t: '一页 1 个角色（大竖版头像 + 名字）' },
     { v: 'grid4', t: '一页 4 个角色头像墙' },
     { v: 'grid6', t: '一页 6 个角色头像墙' },
     { v: 'quotes', t: '仅翻自定义语录（不展示角色）' },
@@ -173,7 +166,6 @@ export function openSplashConfiguratorModal() {
   const layoutField = mkField('翻书排版方式', layoutSel);
   form.appendChild(layoutField);
 
-  // 自定义飘落元素（Emoji、短字、或图片URL）
   const petalWrap = document.createElement('div');
   const petalInp = document.createElement('input');
   petalInp.type = 'text';
@@ -227,7 +219,7 @@ export function openSplashConfiguratorModal() {
   quoteArea.rows = 3;
   quoteArea.value = cfg.quotes.join('\n');
   quoteArea.placeholder = '每行一条语录';
-  const quoteField = mkField('语录库（每行一条，翻书/花瓣共用）', quoteArea);
+  const quoteField = mkField('语录库（每行一条，纯语录翻书/花瓣共用）', quoteArea);
   form.appendChild(quoteField);
 
   const fadeLabel = document.createElement('label');
