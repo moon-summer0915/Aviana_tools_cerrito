@@ -7,14 +7,13 @@ export const KEYS = {
   PERSONA_STATE: 'aviana_persona_grouping_state_v1',
   REGEX_STATE: 'aviana_regex_collapse_state_v1',
   MASK_RULES: 'aviana_mask_rules_v1',
+  SPLASH_CONFIG: 'aviana_splash_config_v1',
+  SPLASH_CHARS: 'aviana_splash_chars_cache_v1',
 };
 
 const zhCollator = (() => {
   try {
-    return new Intl.Collator(['zh-CN-u-co-pinyin', 'zh-CN', 'en'], {
-      numeric: true,
-      sensitivity: 'base',
-    });
+    return new Intl.Collator(['zh-CN-u-co-pinyin', 'zh-CN', 'en'], { numeric: true, sensitivity: 'base' });
   } catch (_) {
     return null;
   }
@@ -39,11 +38,7 @@ const pinyinSupported = Boolean(
 
 export function getInitialLetter(label) {
   let clean = String(label || '');
-  try {
-    clean = clean.replace(/^[\p{P}\p{S}\s]+/gu, '');
-  } catch (_) {
-    clean = clean.replace(/^[^\w\u4e00-\u9fa5]+/g, '');
-  }
+  try { clean = clean.replace(/^[\p{P}\p{S}\s]+/gu, ''); } catch (_) { clean = clean.replace(/^[^\w\u4e00-\u9fa5]+/g, ''); }
   clean = clean.trim();
   if (!clean) return '#';
   const ch = clean.charAt(0);
@@ -52,9 +47,7 @@ export function getInitialLetter(label) {
   if (pinyinSupported && /[\u4e00-\u9fff]/.test(ch)) {
     if (zhCollator.compare(ch, '阿') < 0) return '#';
     for (let i = LETTER_BOUNDS.length - 1; i >= 0; i--) {
-      if (zhCollator.compare(ch, LETTER_BOUNDS[i][1]) >= 0) {
-        return LETTER_BOUNDS[i][0];
-      }
+      if (zhCollator.compare(ch, LETTER_BOUNDS[i][1]) >= 0) return LETTER_BOUNDS[i][0];
     }
   }
   return '#';
@@ -70,9 +63,7 @@ export function loadJson(key, fallback) {
 }
 
 export function saveJson(key, val) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(val));
-  } catch (_) {}
+  try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
 }
 
 export function loadToolSettings() {
@@ -81,7 +72,6 @@ export function loadToolSettings() {
   return {
     enableChatHistory: s.enableChatHistory !== false,
     enableCharGrouping: s.enableCharGrouping !== false,
-    enableCharWorldBadge: s.enableCharWorldBadge !== false,
     enablePersonaGrouping: s.enablePersonaGrouping !== false,
     enableRegexCollapse: s.enableRegexCollapse !== false,
     enableWorldInfoFold: s.enableWorldInfoFold !== false,
@@ -92,26 +82,17 @@ export function loadToolSettings() {
   };
 }
 
-export function saveToolSettings(s) {
-  saveJson(KEYS.TOOL_SETTINGS, s);
-}
+export function saveToolSettings(s) { saveJson(KEYS.TOOL_SETTINGS, s); }
 
 export function applyNarrowSettings(s) {
   document.body.classList.toggle('aviana-narrow-lists', Boolean(s.enableNarrowLists));
   document.body.classList.toggle('aviana-regex-reverse', Boolean(s.enableNarrowLists && s.regexRowReverse));
-  if (s.enableNarrowLists) {
-    document.documentElement.style.setProperty('--aviana-narrow-width', `${s.narrowWidth}%`);
-  } else {
-    document.documentElement.style.removeProperty('--aviana-narrow-width');
-  }
+  if (s.enableNarrowLists) document.documentElement.style.setProperty('--aviana-narrow-width', `${s.narrowWidth}%`);
+  else document.documentElement.style.removeProperty('--aviana-narrow-width');
 }
 
 export function getContextSafe() {
-  try {
-    return window.SillyTavern?.getContext?.() || null;
-  } catch (_) {
-    return null;
-  }
+  try { return window.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
 }
 
 export function getCurrentCharKey() {
@@ -122,13 +103,8 @@ export function getCurrentCharKey() {
   return avatar ? `char:${avatar}` : 'default';
 }
 
-export function normalizeName(fileName) {
-  return String(fileName || '').replace(/\.jsonl$/i, '').trim();
-}
-
-export function getChatItemKey(fileName) {
-  return `${getCurrentCharKey()}::${normalizeName(fileName)}`;
-}
+export function normalizeName(fileName) { return String(fileName || '').replace(/\.jsonl$/i, '').trim(); }
+export function getChatItemKey(fileName) { return `${getCurrentCharKey()}::${normalizeName(fileName)}`; }
 
 export function getItemContainer(el, list) {
   let cur = el;
@@ -151,19 +127,8 @@ export function hookSearchAutoExpand(inputSelector, listEl, searchingClass, onTo
   listEl.classList.toggle(searchingClass, inp.value.trim().length > 0);
 }
 
-export function openModal({
-  title,
-  desc = '',
-  sections = null,
-  inputMode = false,
-  defaultValue = '',
-  placeholder = '',
-  extraBtnText = '',
-  onExtraBtn = null,
-  onConfirm = null,
-}) {
+export function openModal({ title, desc = '', sections = null, inputMode = false, defaultValue = '', placeholder = '', extraBtnText = '', onExtraBtn = null, onConfirm = null }) {
   document.getElementById('aviana-modal-dialog')?.remove();
-
   const dialog = document.createElement('dialog');
   dialog.id = 'aviana-modal-dialog';
   dialog.className = 'aviana-modal-dialog';
@@ -227,9 +192,7 @@ export function openModal({
   rightActions.className = 'aviana-modal-actions-group';
 
   const closeModal = () => {
-    try {
-      if (dialog.open && typeof dialog.close === 'function') dialog.close();
-    } catch (_) {}
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
     dialog.remove();
   };
 
@@ -238,11 +201,7 @@ export function openModal({
     clearBtn.type = 'button';
     clearBtn.className = 'aviana-btn';
     clearBtn.textContent = '清空';
-    clearBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      input.value = '';
-      input.focus();
-    });
+    clearBtn.addEventListener('click', (e) => { e.stopPropagation(); input.value = ''; input.focus(); });
     leftActions.appendChild(clearBtn);
   }
 
@@ -251,11 +210,7 @@ export function openModal({
     extraBtn.type = 'button';
     extraBtn.className = 'aviana-btn';
     extraBtn.textContent = extraBtnText;
-    extraBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeModal();
-      onExtraBtn();
-    });
+    extraBtn.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); onExtraBtn(); });
     leftActions.appendChild(extraBtn);
   }
 
@@ -264,43 +219,26 @@ export function openModal({
     cancelBtn.type = 'button';
     cancelBtn.className = 'aviana-btn';
     cancelBtn.textContent = '取消';
-    cancelBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeModal();
-    });
+    cancelBtn.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); });
     rightActions.appendChild(cancelBtn);
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'aviana-btn is-active';
     saveBtn.textContent = '确定';
-    saveBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const val = input.value;
-      closeModal();
-      onConfirm?.(val);
-    });
+    saveBtn.addEventListener('click', (e) => { e.stopPropagation(); const val = input.value; closeModal(); onConfirm?.(val); });
     rightActions.appendChild(saveBtn);
 
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        saveBtn.click();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeModal();
-      }
+      if (e.key === 'Enter') { e.preventDefault(); saveBtn.click(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModal(); }
     });
   } else {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'aviana-btn is-active';
     closeBtn.textContent = '关闭';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeModal();
-    });
+    closeBtn.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); });
     rightActions.appendChild(closeBtn);
   }
 
@@ -308,14 +246,8 @@ export function openModal({
   actions.appendChild(rightActions);
   dialog.appendChild(actions);
 
-  dialog.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    closeModal();
-  });
-  ['pointerdown', 'touchstart'].forEach((evt) => {
-    dialog.addEventListener(evt, (e) => e.stopPropagation());
-  });
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeModal(); });
+  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
   dialog.addEventListener('click', (e) => {
     e.stopPropagation();
     if (e.target === dialog) {
@@ -334,11 +266,7 @@ export function openModal({
 }
 
 export function attachDragHandle({ handleEl, headerEl, headerClass, containerEl, groupKey, onReorder }) {
-  handleEl.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  });
-
+  handleEl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
   handleEl.addEventListener('pointerdown', (e) => {
     if (e.button && e.button !== 0) return;
     e.preventDefault();
@@ -351,32 +279,20 @@ export function attachDragHandle({ handleEl, headerEl, headerClass, containerEl,
     headerEl.classList.add('aviana-dragging');
     let targetHeader = null;
     let dropAfter = false;
-
     const clearMarks = () => headers.forEach((h) => h.classList.remove('aviana-drop-before', 'aviana-drop-after'));
 
     const onMove = (ev) => {
       ev.preventDefault();
       clearMarks();
       const y = ev.clientY;
-      let best = null;
-      let bestDist = Infinity;
-      let after = false;
+      let best = null, bestDist = Infinity, after = false;
       for (const h of headers) {
         if (h === headerEl) continue;
         const rect = h.getBoundingClientRect();
-        const mid = rect.top + rect.height / 2;
-        const dist = Math.abs(y - mid);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = h;
-          after = y > mid;
-        }
+        const dist = Math.abs(y - (rect.top + rect.height / 2));
+        if (dist < bestDist) { bestDist = dist; best = h; after = y > (rect.top + rect.height / 2); }
       }
-      if (best) {
-        targetHeader = best;
-        dropAfter = after;
-        best.classList.add(after ? 'aviana-drop-after' : 'aviana-drop-before');
-      }
+      if (best) { targetHeader = best; dropAfter = after; best.classList.add(after ? 'aviana-drop-after' : 'aviana-drop-before'); }
     };
 
     const cleanup = () => {
@@ -403,26 +319,13 @@ export function attachDragHandle({ handleEl, headerEl, headerClass, containerEl,
       onReorder(order);
     };
 
-    const onCancel = () => cleanup();
     document.addEventListener('pointermove', onMove, { passive: false });
     document.addEventListener('pointerup', onUp);
-    document.addEventListener('pointercancel', onCancel);
+    document.addEventListener('pointercancel', cleanup);
   });
 }
 
-export function createFolderHeader({
-  headerClass,
-  groupKey,
-  label,
-  isCollapsed,
-  dotColor = '',
-  pillText = '',
-  hasCurrent = false,
-  draggable = false,
-  containerEl = null,
-  onToggle,
-  onReorder = null,
-}) {
+export function createFolderHeader({ headerClass, groupKey, label, isCollapsed, dotColor = '', pillText = '', hasCurrent = false, draggable = false, containerEl = null, onToggle, onReorder = null }) {
   const header = document.createElement('div');
   header.className = `aviana-folder-header ${headerClass}`;
   header.dataset.groupKey = groupKey;
@@ -473,11 +376,6 @@ export function createFolderHeader({
 
   header.appendChild(left);
   header.appendChild(stats);
-
-  header.addEventListener('click', (e) => {
-    e.stopPropagation();
-    onToggle();
-  });
-
+  header.addEventListener('click', (e) => { e.stopPropagation(); onToggle(); });
   return header;
 }

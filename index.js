@@ -19,6 +19,7 @@ import {
   openMaskSettingsModal,
   syncMaskButtonsState,
 } from './mod_mask.js';
+import { syncSplashCache, openSplashConfiguratorModal } from './mod_splash.js';
 
 function isRegexRowEnabled(row) {
   const disableCb = row.querySelector('input.disable_regex');
@@ -218,6 +219,13 @@ async function mountExtensionPanel() {
     subPanel?.classList.toggle('is-hidden', !checked);
     applyNarrowSettings(s);
   });
+
+  document.getElementById('aviana_btn_open_splash')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    syncSplashCache();
+    openSplashConfiguratorModal();
+  });
 }
 
 const observedNodes = new WeakSet();
@@ -269,6 +277,7 @@ async function refreshAll() {
   applyNarrowSettings(loadToolSettings());
   await mountExtensionPanel();
   await refreshAll();
+  syncSplashCache();
 
   const bodyObserver = new MutationObserver((mutations) => {
     for (const m of mutations) {
@@ -301,6 +310,7 @@ async function refreshAll() {
       ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => {
         onMaskChatChanged();
         mountExtensionPanel();
+        syncSplashCache();
         scheduleRefresh();
       });
     }
@@ -310,6 +320,7 @@ async function refreshAll() {
     if (ctx.eventTypes.APP_READY) {
       ctx.eventSource.on(ctx.eventTypes.APP_READY, () => {
         mountExtensionPanel();
+        syncSplashCache();
         scheduleRefresh();
       });
     }
@@ -327,6 +338,7 @@ async function refreshAll() {
 
   setTimeout(() => {
     mountExtensionPanel();
+    syncSplashCache();
     refreshAll();
-  }, 800);
+  }, 1000);
 })();
