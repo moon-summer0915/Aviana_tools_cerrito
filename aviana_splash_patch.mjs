@@ -82,10 +82,9 @@ const BODY_SNIPPET = `${BODY_START}
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     display: flex; flex-direction: column; gap: 12px;
-    transition: opacity 0.25s ease, transform 0.25s ease;
   }
 
-  /* 仿真书本外观 */
+  /* 仿真精装书本体 */
   .av-sp-card.is-book-theme {
     background: linear-gradient(135deg, #fcf8ee 0%, #f5edd9 100%);
     color: #3d3126;
@@ -100,6 +99,19 @@ const BODY_SNIPPET = `${BODY_START}
       9px 9px 0 0 #bfa989,
       0 18px 36px rgba(35, 22, 10, 0.30);
   }
+  /* 合上封面的精装硬壳外观 */
+  .av-sp-card.is-book-cover {
+    background: linear-gradient(145deg, #5c4030 0%, #3d281c 100%);
+    color: #f6ead4;
+    border: 1px solid #7d5b45;
+    border-left: 12px solid #2a1a12;
+    border-radius: 5px 14px 14px 5px;
+    box-shadow:
+      3px 3px 0 0 #dfd2ba,
+      5px 5px 0 0 #b8a385,
+      7px 7px 0 0 #d4c3a4,
+      0 20px 42px rgba(15, 8, 2, 0.45);
+  }
   .av-sp-ribbon {
     position: absolute;
     top: -4px;
@@ -110,10 +122,11 @@ const BODY_SNIPPET = `${BODY_START}
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
     box-shadow: 0 2px 6px rgba(0,0,0,0.22);
     pointer-events: none;
+    z-index: 4;
   }
   .av-sp-book-body {
     position: relative;
-    min-height: 270px;
+    min-height: 275px;
     display: flex; flex-direction: column; justify-content: center; gap: 10px;
     padding: 16px 14px;
     border-radius: 6px;
@@ -125,15 +138,62 @@ const BODY_SNIPPET = `${BODY_START}
     transition: transform 0.16s ease, opacity 0.16s ease;
     touch-action: pan-y;
   }
+  .is-book-cover .av-sp-book-body {
+    background: transparent;
+    border: 1.5px solid rgba(235, 205, 152, 0.55);
+    padding: 18px 14px;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .av-sp-cover-bg {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    z-index: 0;
+  }
+  .av-sp-cover-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(25, 16, 10, 0.28) 0%, rgba(25, 16, 10, 0.62) 100%);
+    z-index: 1;
+  }
+  .av-sp-cover-inner {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 14px;
+    padding: 14px 10px;
+    border: 1px solid rgba(235, 205, 152, 0.35);
+    border-radius: 4px;
+  }
+  .av-sp-cover-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    font-family: Georgia, "Songti SC", serif;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .av-sp-cover-tip {
+    font-size: 12.5px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(255, 245, 225, 0.16);
+    border: 1px solid rgba(235, 205, 152, 0.45);
+  }
   .av-sp-book-body.is-flip-out-next { transform: perspective(900px) rotateY(-22deg); opacity: 0.18; }
   .av-sp-book-body.is-flip-out-prev { transform: perspective(900px) rotateY(18deg); opacity: 0.18; }
   .av-sp-book-body.is-flip-in-next { transform: perspective(900px) rotateY(16deg); opacity: 0.2; }
   .av-sp-book-body.is-flip-in-prev { transform: perspective(900px) rotateY(-18deg); opacity: 0.2; }
 
   .av-sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px dashed rgba(140, 110, 78, 0.32); }
+  .is-book-cover .av-sp-head { border-bottom-color: rgba(235, 205, 152, 0.28); }
   .av-sp-title { font-size: 15.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Georgia, "Songti SC", serif; }
-  .av-sp-sub { font-size: 12px; opacity: 0.72; padding-right: 26px; }
-  .is-book-theme .av-sp-sub { padding-right: 24px; }
+  .av-sp-sub { font-size: 12px; opacity: 0.78; padding-right: 24px; }
 
   .av-sp-single { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
   .av-sp-photo {
@@ -174,14 +234,15 @@ const BODY_SNIPPET = `${BODY_START}
   }
   .av-sp-grid.is-6 .av-sp-cell img { width: 60px; height: 76px; }
   .av-sp-cell span { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .av-sp-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .av-sp-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .av-sp-btn {
-    padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px;
+    padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 12px;
     color: inherit; background: rgba(128, 128, 128, 0.14);
     border: 1px solid rgba(128, 128, 128, 0.3);
-    touch-action: manipulation;
+    touch-action: manipulation; white-space: nowrap;
   }
   .is-book-theme .av-sp-btn { background: rgba(140, 107, 79, 0.10); border-color: rgba(140, 107, 79, 0.32); }
+  .is-book-cover .av-sp-btn { background: rgba(255, 245, 225, 0.14); border-color: rgba(235, 205, 152, 0.38); color: #f6ead4; }
   .av-sp-btn:active { transform: scale(0.96); }
   .av-sp-btn.is-primary { background: var(--av-ac, #4691f5); color: #fff; border-color: transparent; font-weight: 600; }
   .av-sp-dots { display: flex; justify-content: center; gap: 8px; padding: 6px 0; }
@@ -218,10 +279,10 @@ const BODY_SNIPPET = `${BODY_START}
   @keyframes avFloatA { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(24px, -22px) rotate(18deg); } 100% { transform: translate(-18px, 18px) rotate(-14deg); } }
   @keyframes avFloatB { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-26px, 20px) rotate(-20deg); } 100% { transform: translate(20px, -16px) rotate(15deg); } }
   @keyframes avFloatC { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(16px, 26px) rotate(12deg); } 100% { transform: translate(-22px, -20px) rotate(-18deg); } }
-  .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.78; padding-top: 4px; border-top: 1px dashed rgba(140, 110, 78, 0.22); }
+  .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.82; padding-top: 6px; border-top: 1px dashed rgba(140, 110, 78, 0.22); }
+  .is-book-cover .av-sp-foot { border-top-color: rgba(235, 205, 152, 0.28); }
   .av-sp-skip { text-decoration: underline; cursor: pointer; padding: 4px; touch-action: manipulation; }
 
-  /* 收起大卡片后的极简主题色等待胶囊（绝不露出原生丑开屏） */
   .av-sp-mini-pill {
     position: relative; z-index: 2;
     padding: 12px 22px; border-radius: 999px;
@@ -251,6 +312,7 @@ const BODY_SNIPPET = `${BODY_START}
   var fg = theme.fg || '#f0f2f5';
   var bd = theme.bd || 'rgba(128,128,128,0.3)';
   var ac = theme.ac || '#4691f5';
+  var loadingText = (typeof cfg.loadingText === 'string' && cfg.loadingText.trim()) ? cfg.loadingText.trim() : '正在唤醒酒馆…';
 
   document.documentElement.appendChild(root);
   root.style.cssText = [
@@ -305,6 +367,7 @@ const BODY_SNIPPET = `${BODY_START}
   var stReady = false;
   var lockUnlocked = (mode !== 'lock');
   var dismissed = false;
+  var pptTimer = 0;
 
   var topObs = new MutationObserver(function(){
     if (dismissed || typeof root.showModal !== 'function') return;
@@ -326,6 +389,7 @@ const BODY_SNIPPET = `${BODY_START}
   function dismissSplash() {
     if (dismissed) return;
     dismissed = true;
+    clearInterval(pptTimer);
     topObs.disconnect();
     root.classList.add('is-fading');
     document.documentElement.classList.remove('aviana-splash-active');
@@ -340,11 +404,12 @@ const BODY_SNIPPET = `${BODY_START}
       dismissSplash();
       return;
     }
+    clearInterval(pptTimer);
     card.style.display = 'none';
     if (!root.querySelector('.av-sp-mini-pill')) {
       var pill = document.createElement('div');
       pill.className = 'av-sp-mini-pill';
-      pill.textContent = '✨ 正在载入酒馆，马上就好…';
+      pill.textContent = '✨ ' + loadingText;
       root.appendChild(pill);
     }
   }
@@ -386,7 +451,8 @@ const BODY_SNIPPET = `${BODY_START}
   head.className = 'av-sp-head';
   var title = document.createElement('div');
   title.className = 'av-sp-title';
-  title.textContent = cfg.title || (mode === 'lock' ? '🔐 请输入通行密码' : mode === 'petals' ? '🌸 轻点解闷' : '📖 角色手账');
+  var bookTitle = cfg.title || (mode === 'lock' ? '🔐 请输入通行密码' : mode === 'petals' ? '🌸 轻点解闷' : '📖 角色手账');
+  title.textContent = bookTitle;
   var sub = document.createElement('div');
   sub.className = 'av-sp-sub';
   sub.textContent = mode === 'lock' ? '🔒' : 'Loading...';
@@ -402,8 +468,11 @@ const BODY_SNIPPET = `${BODY_START}
       : chars;
     var list = shuffleArr(rawList);
     var totalPages = Math.max(1, Math.ceil(list.length / perPage));
-    var page = 0;
+    var hasCover = cfg.showBookCover !== false;
+    var page = hasCover ? -1 : 0; // -1 代表合上的精装封面
     var flipping = false;
+    var autoPlaying = cfg.autoFlip !== false;
+    var flipMs = Math.max(800, Math.round((Number(cfg.autoFlipSec) || 2.5) * 1000));
 
     var body = document.createElement('div');
     body.className = 'av-sp-book-body';
@@ -414,22 +483,67 @@ const BODY_SNIPPET = `${BODY_START}
     var prevBtn = document.createElement('button');
     prevBtn.type = 'button';
     prevBtn.className = 'av-sp-btn';
-    prevBtn.textContent = '◀ 上一页';
+    prevBtn.textContent = '◀ 上页';
+
+    var midBox = document.createElement('div');
+    midBox.style.cssText = 'display:flex;align-items:center;gap:6px;';
     var pageInfo = document.createElement('span');
     pageInfo.className = 'av-sp-sub';
     pageInfo.style.paddingRight = '0';
+    var autoBtn = document.createElement('button');
+    autoBtn.type = 'button';
+    autoBtn.className = 'av-sp-btn';
+    autoBtn.style.cssText = 'padding:3px 8px;font-size:11px;';
+    autoBtn.textContent = autoPlaying ? '⏸ 轮播' : '▶ 轮播';
+    midBox.appendChild(pageInfo);
+    midBox.appendChild(autoBtn);
+
     var nextBtn = document.createElement('button');
     nextBtn.type = 'button';
     nextBtn.className = 'av-sp-btn';
-    nextBtn.textContent = '下一页 ▶';
+    nextBtn.textContent = '下页 ▶';
+
     nav.appendChild(prevBtn);
-    nav.appendChild(pageInfo);
+    nav.appendChild(midBox);
     nav.appendChild(nextBtn);
     card.appendChild(nav);
 
     function renderPageContent() {
       body.textContent = '';
-      pageInfo.textContent = '第 ' + (page + 1) + ' / ' + totalPages + ' 页';
+      var isCover = (page === -1);
+      card.classList.toggle('is-book-cover', isCover);
+      card.classList.toggle('is-book-theme', !isCover);
+
+      if (isCover) {
+        pageInfo.textContent = '封面';
+        prevBtn.textContent = '◀ 尾页';
+        nextBtn.textContent = '翻开 ▶';
+        if (cfg.coverImage) {
+          var bgDiv = document.createElement('div');
+          bgDiv.className = 'av-sp-cover-bg';
+          bgDiv.style.backgroundImage = 'url("' + cfg.coverImage.replace(/"/g, '%22') + '")';
+          var scrim = document.createElement('div');
+          scrim.className = 'av-sp-cover-scrim';
+          body.appendChild(bgDiv);
+          body.appendChild(scrim);
+        }
+        var inner = document.createElement('div');
+        inner.className = 'av-sp-cover-inner';
+        var cTitle = document.createElement('div');
+        cTitle.className = 'av-sp-cover-title';
+        cTitle.textContent = bookTitle.replace(/^📖\s*/, '');
+        var cTip = document.createElement('div');
+        cTip.className = 'av-sp-cover-tip';
+        cTip.textContent = '轻点封面翻开书页 ›';
+        inner.appendChild(cTitle);
+        inner.appendChild(cTip);
+        body.appendChild(inner);
+        return;
+      }
+
+      prevBtn.textContent = '◀ 上页';
+      nextBtn.textContent = '下页 ▶';
+      pageInfo.textContent = (page + 1) + ' / ' + totalPages;
       var slice = list.slice(page * perPage, page * perPage + perPage);
       if (slice.length && slice[0].isQuote) {
         var qBox = document.createElement('div');
@@ -476,14 +590,24 @@ const BODY_SNIPPET = `${BODY_START}
       }
     }
 
-    function flipTo(dir) {
-      if (flipping || totalPages <= 1) return;
+    function nextPageIdx(cur, dir) {
+      if (hasCover) {
+        if (cur === -1) return dir > 0 ? 0 : totalPages - 1;
+        if (dir > 0) return cur + 1 >= totalPages ? -1 : cur + 1;
+        return cur - 1 < 0 ? -1 : cur - 1;
+      }
+      return (cur + dir + totalPages) % totalPages;
+    }
+
+    function flipTo(dir, fromUser) {
+      if (flipping) return;
+      if (fromUser && autoPlaying) restartAutoFlip();
       flipping = true;
       var outCls = dir > 0 ? 'is-flip-out-next' : 'is-flip-out-prev';
       var inCls = dir > 0 ? 'is-flip-in-next' : 'is-flip-in-prev';
       body.classList.add(outCls);
       setTimeout(function(){
-        page = (page + dir + totalPages) % totalPages;
+        page = nextPageIdx(page, dir);
         body.classList.remove(outCls);
         body.classList.add(inCls);
         renderPageContent();
@@ -496,10 +620,27 @@ const BODY_SNIPPET = `${BODY_START}
       }, 150);
     }
 
-    prevBtn.onclick = function(){ flipTo(-1); };
-    nextBtn.onclick = function(){ flipTo(1); };
+    function restartAutoFlip() {
+      clearInterval(pptTimer);
+      if (!autoPlaying || dismissed) return;
+      pptTimer = setInterval(function(){
+        if (!dismissed && autoPlaying) flipTo(1, false);
+      }, flipMs);
+    }
 
-    // 支持手机在书页上左右滑动翻页
+    autoBtn.onclick = function(e){
+      e.stopPropagation();
+      autoPlaying = !autoPlaying;
+      autoBtn.textContent = autoPlaying ? '⏸ 轮播' : '▶ 轮播';
+      restartAutoFlip();
+    };
+
+    prevBtn.onclick = function(){ flipTo(-1, true); };
+    nextBtn.onclick = function(){ flipTo(1, true); };
+    body.onclick = function(){
+      if (page === -1) flipTo(1, true);
+    };
+
     var swipeX = null;
     body.addEventListener('touchstart', function(e){
       if (e.touches && e.touches[0]) swipeX = e.touches[0].clientX;
@@ -508,11 +649,12 @@ const BODY_SNIPPET = `${BODY_START}
       if (swipeX === null || !e.changedTouches || !e.changedTouches[0]) return;
       var dx = e.changedTouches[0].clientX - swipeX;
       swipeX = null;
-      if (dx < -38) flipTo(1);
-      else if (dx > 38) flipTo(-1);
+      if (dx < -38) flipTo(1, true);
+      else if (dx > 38) flipTo(-1, true);
     }, { passive: true });
 
     renderPageContent();
+    if (autoPlaying) restartAutoFlip();
   }
 
   if (mode === 'lock') {
@@ -655,7 +797,7 @@ const BODY_SNIPPET = `${BODY_START}
   foot.className = 'av-sp-foot';
   var statusEl = document.createElement('span');
   statusEl.className = 'av-sp-status';
-  statusEl.textContent = '正在唤醒酒馆…';
+  statusEl.textContent = loadingText;
   var emergencyTap = 0;
   statusEl.onclick = function(){
     if (mode !== 'lock' && ++emergencyTap >= 5) dismissSplash();
