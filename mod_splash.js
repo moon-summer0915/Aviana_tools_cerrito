@@ -4,16 +4,21 @@ const DEFAULT_SPLASH = {
   enabled: true,
   mode: 'book',
   bookLayout: 'single',
+  showBookCover: true,
+  coverImage: '',
+  autoFlip: true,
+  autoFlipSec: 2.5,
   autoFade: true,
   title: '',
+  loadingText: '正在唤醒酒馆…',
   bgImage: '',
   password: '1234',
   lockHint: '',
   petalIcons: ['🌸', '✨', '🪷', '🫧'],
   quotes: [
-    '写下来才能在体外稳定存在',
-    '年轻时最信的就是未来 自己和自己的未来。',
-    '过不多久我们每个人都会死，何必那么没安全感',
+    '故事正在铺开，请稍候片刻…',
+    '风吹过玉兰枝头，世界线正在收束。',
+    '每一次重逢，都是蓄谋已久的开篇。',
   ],
   theme: {},
 };
@@ -34,9 +39,14 @@ function parsePetalIcons(raw) {
 
 export function loadSplashConfig() {
   const s = loadJson(KEYS.SPLASH_CONFIG, {});
+  const sec = Number(s.autoFlipSec);
   return {
     ...DEFAULT_SPLASH,
     ...s,
+    showBookCover: s.showBookCover !== false,
+    autoFlip: s.autoFlip !== false,
+    autoFlipSec: Number.isFinite(sec) && sec >= 0.8 && sec <= 20 ? sec : 2.5,
+    loadingText: typeof s.loadingText === 'string' && s.loadingText.trim() ? s.loadingText.trim() : DEFAULT_SPLASH.loadingText,
     petalIcons: Array.isArray(s.petalIcons) && s.petalIcons.length > 0 ? s.petalIcons : DEFAULT_SPLASH.petalIcons,
     quotes: Array.isArray(s.quotes) && s.quotes.length > 0 ? s.quotes : DEFAULT_SPLASH.quotes,
   };
@@ -76,7 +86,6 @@ export function syncSplashCache() {
     if (chid !== null && src) domImgs.set(String(chid), src);
   });
 
-  // 只缓存名字与头像，不缓存任何开场白或简介
   const cached = chars.slice(0, 120).map((ch, idx) => ({
     name: ch.name || '未命名',
     img: domImgs.get(String(idx)) || `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar || '')}`,
@@ -103,7 +112,7 @@ export function openSplashConfiguratorModal() {
 
   const descEl = document.createElement('div');
   descEl.className = 'aviana-modal-desc';
-  descEl.textContent = '首次使用需在 Termux 跑一次注入命令；之后改款式/图标/语录只需在这里保存，刷新即生效！';
+  descEl.textContent = '注入一次后，改书本封面/PPT间隔/加载文字/图标只需在这里点保存，刷新即生效！';
   dialog.appendChild(descEl);
 
   const form = document.createElement('div');
@@ -136,7 +145,7 @@ export function openSplashConfiguratorModal() {
   modeSel.className = 'aviana-select';
   modeSel.style.width = '100%';
   [
-    { v: 'book', t: '📖 翻书手账（随机翻阅角色卡或语录）' },
+    { v: 'book', t: '📖 仿真翻书（封面 + 随机角色/语录 + PPT轮播）' },
     { v: 'lock', t: '🔐 密码锁 / 暗号解锁' },
     { v: 'petals', t: '🌸 戳飘落元素 / 随机语录互动' },
   ].forEach((o) => {
@@ -148,11 +157,17 @@ export function openSplashConfiguratorModal() {
   });
   form.appendChild(mkField('开屏互动模式', modeSel));
 
+  // 翻书专属配置组
+  const bookGroup = document.createElement('div');
+  bookGroup.className = 'aviana-sp-form';
+  bookGroup.style.maxHeight = 'none';
+  bookGroup.style.overflow = 'visible';
+
   const layoutSel = document.createElement('select');
   layoutSel.className = 'aviana-select';
   layoutSel.style.width = '100%';
   [
-    { v: 'single', t: '一页 1 个角色（大竖版头像 + 名字）' },
+    { v: 'single', t: '一页 1 个角色（大竖版照片 + 名字）' },
     { v: 'grid4', t: '一页 4 个角色头像墙' },
     { v: 'grid6', t: '一页 6 个角色头像墙' },
     { v: 'quotes', t: '仅翻自定义语录（不展示角色）' },
@@ -163,9 +178,53 @@ export function openSplashConfiguratorModal() {
     if (cfg.bookLayout === o.v) opt.selected = true;
     layoutSel.appendChild(opt);
   });
-  const layoutField = mkField('翻书排版方式', layoutSel);
-  form.appendChild(layoutField);
+  bookGroup.appendChild(mkField('翻书内页排版', layoutSel));
 
+  const coverLabel = document.createElement('label');
+  coverLabel.className = 'aviana-narrow-row';
+  coverLabel.style.cursor = 'pointer';
+  const coverCb = document.createElement('input');
+  coverCb.type = 'checkbox';
+  coverCb.checked = cfg.showBookCover;
+  const coverTxt = document.createElement('span');
+  coverTxt.textContent = '先显示仿真精装封面，翻开后看内页';
+  coverLabel.appendChild(coverCb);
+  coverLabel.appendChild(coverTxt);
+  bookGroup.appendChild(coverLabel);
+
+  const coverImgInp = document.createElement('input');
+  coverImgInp.type = 'text';
+  coverImgInp.className = 'aviana-modal-input';
+  coverImgInp.value = cfg.coverImage;
+  coverImgInp.placeholder = '图片链接，留空为复古精装硬壳封面';
+  const coverImgField = mkField('自定义书本封面图（可选）', coverImgInp);
+  bookGroup.appendChild(coverImgField);
+
+  const pptLabel = document.createElement('label');
+  pptLabel.className = 'aviana-narrow-row';
+  pptLabel.style.cursor = 'pointer';
+  const pptCb = document.createElement('input');
+  pptCb.type = 'checkbox';
+  pptCb.checked = cfg.autoFlip;
+  const pptTxt = document.createElement('span');
+  pptTxt.textContent = '不点击时自动随机翻页（PPT 模式）';
+  pptLabel.appendChild(pptCb);
+  pptLabel.appendChild(pptTxt);
+  bookGroup.appendChild(pptLabel);
+
+  const pptSecInp = document.createElement('input');
+  pptSecInp.type = 'number';
+  pptSecInp.min = '0.8';
+  pptSecInp.max = '20';
+  pptSecInp.step = '0.5';
+  pptSecInp.className = 'aviana-modal-input';
+  pptSecInp.value = String(cfg.autoFlipSec);
+  const pptSecField = mkField('自动翻页间隔（秒，如 2.5）', pptSecInp);
+  bookGroup.appendChild(pptSecField);
+
+  form.appendChild(bookGroup);
+
+  // 漂浮物设置
   const petalWrap = document.createElement('div');
   const petalInp = document.createElement('input');
   petalInp.type = 'text';
@@ -192,6 +251,7 @@ export function openSplashConfiguratorModal() {
   const petalField = mkField('飘落可戳元素（支持 Emoji / 文字 / 图片链接）', petalWrap);
   form.appendChild(petalField);
 
+  // 密码设置
   const pwdInp = document.createElement('input');
   pwdInp.type = 'text';
   pwdInp.className = 'aviana-modal-input';
@@ -200,19 +260,27 @@ export function openSplashConfiguratorModal() {
   const pwdField = mkField('解锁密码 / 暗号（连点标题5次可紧急跳过）', pwdInp);
   form.appendChild(pwdField);
 
+  // 通用文字与背景
   const titleInp = document.createElement('input');
   titleInp.type = 'text';
   titleInp.className = 'aviana-modal-input';
   titleInp.value = cfg.title;
-  titleInp.placeholder = '留空使用默认标题';
-  form.appendChild(mkField('顶部标题（可选）', titleInp));
+  titleInp.placeholder = '留空默认显示 📖 角色手账';
+  form.appendChild(mkField('书名 / 顶部标题（可选）', titleInp));
+
+  const loadingInp = document.createElement('input');
+  loadingInp.type = 'text';
+  loadingInp.className = 'aviana-modal-input';
+  loadingInp.value = cfg.loadingText;
+  loadingInp.placeholder = '例如：正在唤醒酒馆…';
+  form.appendChild(mkField('加载提示文字（自定义左下角文字）', loadingInp));
 
   const bgInp = document.createElement('input');
   bgInp.type = 'text';
   bgInp.className = 'aviana-modal-input';
   bgInp.value = cfg.bgImage;
   bgInp.placeholder = '图片链接，留空自动使用当前主题色';
-  form.appendChild(mkField('开屏背景图链接（可选）', bgInp));
+  form.appendChild(mkField('整个开屏的背景图链接（可选）', bgInp));
 
   const quoteArea = document.createElement('textarea');
   quoteArea.className = 'aviana-modal-input aviana-sp-textarea';
@@ -238,7 +306,7 @@ export function openSplashConfiguratorModal() {
   cmdBox.className = 'aviana-modal-sec';
   const cmdTitle = document.createElement('div');
   cmdTitle.className = 'aviana-modal-sec-title';
-  cmdTitle.textContent = '📱 Termux 首次注入 / 更新酒馆后重打补丁指令：';
+  cmdTitle.textContent = '📱 Termux 首次注入 / 更新补丁指令：';
   const cmdBtns = document.createElement('div');
   cmdBtns.className = 'aviana-narrow-row';
   cmdBtns.style.marginTop = '6px';
@@ -278,12 +346,17 @@ export function openSplashConfiguratorModal() {
   form.appendChild(cmdBox);
 
   const syncFieldVis = () => {
-    layoutField.style.display = modeSel.value === 'book' ? 'block' : 'none';
-    petalField.style.display = modeSel.value === 'petals' ? 'block' : 'none';
-    pwdField.style.display = modeSel.value === 'lock' ? 'block' : 'none';
-    quoteField.style.display = modeSel.value === 'lock' ? 'none' : 'block';
+    const isBook = modeSel.value === 'book';
+    bookGroup.style.display = isBook ? 'flex' : 'none';
+    coverImgField.style.display = isBook && coverCb.checked ? 'flex' : 'none';
+    pptSecField.style.display = isBook && pptCb.checked ? 'flex' : 'none';
+    petalField.style.display = modeSel.value === 'petals' ? 'flex' : 'none';
+    pwdField.style.display = modeSel.value === 'lock' ? 'flex' : 'none';
+    quoteField.style.display = modeSel.value === 'lock' ? 'none' : 'flex';
   };
   modeSel.addEventListener('change', syncFieldVis);
+  coverCb.addEventListener('change', syncFieldVis);
+  pptCb.addEventListener('change', syncFieldVis);
   syncFieldVis();
 
   dialog.appendChild(form);
@@ -312,12 +385,18 @@ export function openSplashConfiguratorModal() {
   saveBtn.onclick = (e) => {
     e.stopPropagation();
     const quotes = quoteArea.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    const flipSec = Number(pptSecInp.value);
     saveJson(KEYS.SPLASH_CONFIG, {
       enabled: enableCb.checked,
       mode: modeSel.value,
       bookLayout: layoutSel.value,
+      showBookCover: coverCb.checked,
+      coverImage: coverImgInp.value.trim(),
+      autoFlip: pptCb.checked,
+      autoFlipSec: Number.isFinite(flipSec) && flipSec >= 0.8 && flipSec <= 20 ? flipSec : 2.5,
       autoFade: fadeCb.checked,
       title: titleInp.value.trim(),
+      loadingText: loadingInp.value.trim() || DEFAULT_SPLASH.loadingText,
       bgImage: bgInp.value.trim(),
       password: pwdInp.value.trim() || '1234',
       petalIcons: parsePetalIcons(petalInp.value),
@@ -326,7 +405,7 @@ export function openSplashConfiguratorModal() {
     });
     syncSplashCache();
     closeModal();
-    window.toastr?.success?.('开屏配置已保存！如果已运行过 Termux 注入指令，下次刷新即可看到效果～');
+    window.toastr?.success?.('开屏配置已保存！如果已运行过 Termux 注入指令，下次刷新即可生效～');
   };
 
   actions.appendChild(cancelBtn);
