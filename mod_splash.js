@@ -6,6 +6,9 @@ const DEFAULT_SPLASH = {
   bookLayout: 'single',
   showBookCover: true,
   coverImage: '',
+  coverAuthor: '',
+  coverTitleSize: 22,
+  coverTitleColor: '',
   autoFlip: true,
   autoFlipSec: 2.5,
   autoFade: true,
@@ -40,26 +43,48 @@ function parsePetalIcons(raw) {
 export function loadSplashConfig() {
   const s = loadJson(KEYS.SPLASH_CONFIG, {});
   const sec = Number(s.autoFlipSec);
+  const fSize = Number(s.coverTitleSize);
   return {
     ...DEFAULT_SPLASH,
     ...s,
     showBookCover: s.showBookCover !== false,
     autoFlip: s.autoFlip !== false,
     autoFlipSec: Number.isFinite(sec) && sec >= 0.8 && sec <= 20 ? sec : 2.5,
+    coverTitleSize: Number.isFinite(fSize) && fSize >= 14 && fSize <= 40 ? Math.round(fSize) : 22,
     loadingText: typeof s.loadingText === 'string' && s.loadingText.trim() ? s.loadingText.trim() : DEFAULT_SPLASH.loadingText,
     petalIcons: Array.isArray(s.petalIcons) && s.petalIcons.length > 0 ? s.petalIcons : DEFAULT_SPLASH.petalIcons,
     quotes: Array.isArray(s.quotes) && s.quotes.length > 0 ? s.quotes : DEFAULT_SPLASH.quotes,
   };
 }
 
+function extractBgUrl(el) {
+  if (!el) return '';
+  try {
+    const bgImg = getComputedStyle(el).backgroundImage || '';
+    const m = bgImg.match(/url\(\s*(['"]?)(.*?)\1\s*\)/i);
+    if (!m || !m[2]) return '';
+    const u = m[2].trim();
+    if (!u || u === 'none') return '';
+    if (u.startsWith('data:') && u.length > 200000) return '';
+    return u;
+  } catch (_) {
+    return '';
+  }
+}
+
 function captureThemeSnapshot() {
   try {
     const cs = getComputedStyle(document.body);
+    const bgImg =
+      extractBgUrl(document.getElementById('bg_custom')) ||
+      extractBgUrl(document.getElementById('bg1')) ||
+      extractBgUrl(document.body);
     return {
       bg: cs.getPropertyValue('--SmartThemeBlurTintColor').trim() || cs.backgroundColor || '#181a22',
       fg: cs.getPropertyValue('--SmartThemeBodyColor').trim() || cs.color || '#f0f2f5',
       bd: cs.getPropertyValue('--SmartThemeBorderColor').trim() || 'rgba(128,128,128,0.3)',
       ac: cs.getPropertyValue('--SmartThemeQuoteColor').trim() || cs.getPropertyValue('--SmartThemeEmColor').trim() || '#4691f5',
+      bgImg,
     };
   } catch (_) {
     return {};
@@ -112,7 +137,7 @@ export function openSplashConfiguratorModal() {
 
   const descEl = document.createElement('div');
   descEl.className = 'aviana-modal-desc';
-  descEl.textContent = '注入一次后，改书本封面/PPT间隔/加载文字/图标只需在这里点保存，刷新即生效！';
+  descEl.textContent = '注入一次后，改书本封面/字号/落款/PPT间隔/加载文字只需在这里点保存，刷新即生效！';
   dialog.appendChild(descEl);
 
   const form = document.createElement('div');
@@ -157,7 +182,6 @@ export function openSplashConfiguratorModal() {
   });
   form.appendChild(mkField('开屏互动模式', modeSel));
 
-  // 翻书专属配置组
   const bookGroup = document.createElement('div');
   bookGroup.className = 'aviana-sp-form';
   bookGroup.style.maxHeight = 'none';
@@ -200,6 +224,56 @@ export function openSplashConfiguratorModal() {
   const coverImgField = mkField('自定义书本封面图（可选）', coverImgInp);
   bookGroup.appendChild(coverImgField);
 
+  const authorArea = document.createElement('textarea');
+  authorArea.className = 'aviana-modal-input aviana-sp-textarea';
+  authorArea.style.minHeight = '46px';
+  authorArea.rows = 2;
+  authorArea.value = cfg.coverAuthor;
+  authorArea.placeholder = '例如：By Aviana（支持换行，留空不显示）';
+  const authorField = mkField('封面落款 / 副标题（可选）', authorArea);
+  bookGroup.appendChild(authorField);
+
+  // 封面字号与颜色
+  const coverStyleRow = document.createElement('div');
+  coverStyleRow.className = 'aviana-narrow-row';
+  const sizeRange = document.createElement('input');
+  sizeRange.type = 'range';
+  sizeRange.className = 'aviana-narrow-range';
+  sizeRange.min = '14';
+  sizeRange.max = '40';
+  sizeRange.step = '1';
+  sizeRange.value = String(cfg.coverTitleSize);
+  const sizeVal = document.createElement('span');
+  sizeVal.className = 'aviana-folder-pill';
+  sizeVal.textContent = `${cfg.coverTitleSize}px`;
+  sizeRange.addEventListener('input', () => { sizeVal.textContent = `${sizeRange.value}px`; });
+
+  const colorInp = document.createElement('input');
+  colorInp.type = 'color';
+  colorInp.value = cfg.coverTitleColor || '#f6ead4';
+  colorInp.title = '封面标题颜色';
+  colorInp.style.cssText = 'width:32px;height:26px;border:none;background:transparent;cursor:pointer;padding:0;';
+  let useCustomColor = Boolean(cfg.coverTitleColor);
+  colorInp.addEventListener('input', () => { useCustomColor = true; });
+
+  const resetColorBtn = document.createElement('button');
+  resetColorBtn.type = 'button';
+  resetColorBtn.className = 'aviana-btn aviana-btn-mini';
+  resetColorBtn.textContent = '默认字色';
+  resetColorBtn.onclick = (e) => {
+    e.stopPropagation();
+    useCustomColor = false;
+    colorInp.value = '#f6ead4';
+    window.toastr?.info?.('已恢复封面默认象牙金字色');
+  };
+
+  coverStyleRow.appendChild(sizeRange);
+  coverStyleRow.appendChild(sizeVal);
+  coverStyleRow.appendChild(colorInp);
+  coverStyleRow.appendChild(resetColorBtn);
+  const coverStyleField = mkField('封面大标题字号 & 颜色', coverStyleRow);
+  bookGroup.appendChild(coverStyleField);
+
   const pptLabel = document.createElement('label');
   pptLabel.className = 'aviana-narrow-row';
   pptLabel.style.cursor = 'pointer';
@@ -224,7 +298,6 @@ export function openSplashConfiguratorModal() {
 
   form.appendChild(bookGroup);
 
-  // 漂浮物设置
   const petalWrap = document.createElement('div');
   const petalInp = document.createElement('input');
   petalInp.type = 'text';
@@ -241,17 +314,13 @@ export function openSplashConfiguratorModal() {
     pBtn.type = 'button';
     pBtn.className = 'aviana-btn aviana-btn-mini';
     pBtn.textContent = preset;
-    pBtn.onclick = (e) => {
-      e.stopPropagation();
-      petalInp.value = preset;
-    };
+    pBtn.onclick = (e) => { e.stopPropagation(); petalInp.value = preset; };
     petalPresets.appendChild(pBtn);
   });
   petalWrap.appendChild(petalPresets);
   const petalField = mkField('飘落可戳元素（支持 Emoji / 文字 / 图片链接）', petalWrap);
   form.appendChild(petalField);
 
-  // 密码设置
   const pwdInp = document.createElement('input');
   pwdInp.type = 'text';
   pwdInp.className = 'aviana-modal-input';
@@ -260,27 +329,30 @@ export function openSplashConfiguratorModal() {
   const pwdField = mkField('解锁密码 / 暗号（连点标题5次可紧急跳过）', pwdInp);
   form.appendChild(pwdField);
 
-  // 通用文字与背景
-  const titleInp = document.createElement('input');
-  titleInp.type = 'text';
-  titleInp.className = 'aviana-modal-input';
-  titleInp.value = cfg.title;
-  titleInp.placeholder = '留空默认显示 📖 角色手账';
-  form.appendChild(mkField('书名 / 顶部标题（可选）', titleInp));
+  // 多行标题框（支持直接回车换行）
+  const titleArea = document.createElement('textarea');
+  titleArea.className = 'aviana-modal-input aviana-sp-textarea';
+  titleArea.style.minHeight = '48px';
+  titleArea.rows = 2;
+  titleArea.value = cfg.title;
+  titleArea.placeholder = '留空默认显示 角色手账，支持直接回车换行';
+  form.appendChild(mkField('书名 / 顶部标题（支持换行）', titleArea));
 
-  const loadingInp = document.createElement('input');
-  loadingInp.type = 'text';
-  loadingInp.className = 'aviana-modal-input';
-  loadingInp.value = cfg.loadingText;
-  loadingInp.placeholder = '例如：正在唤醒酒馆…';
-  form.appendChild(mkField('加载提示文字（自定义左下角文字）', loadingInp));
+  // 多行加载提示框（支持直接回车换行）
+  const loadingArea = document.createElement('textarea');
+  loadingArea.className = 'aviana-modal-input aviana-sp-textarea';
+  loadingArea.style.minHeight = '48px';
+  loadingArea.rows = 2;
+  loadingArea.value = cfg.loadingText;
+  loadingArea.placeholder = '默认：正在唤醒酒馆…（支持直接回车换行）';
+  form.appendChild(mkField('加载提示文字（支持换行，收起卡片也显示这段）', loadingArea));
 
   const bgInp = document.createElement('input');
   bgInp.type = 'text';
   bgInp.className = 'aviana-modal-input';
   bgInp.value = cfg.bgImage;
-  bgInp.placeholder = '图片链接，留空自动使用当前主题色';
-  form.appendChild(mkField('整个开屏的背景图链接（可选）', bgInp));
+  bgInp.placeholder = '留空默认自动读取当前使用的酒馆美化背景图';
+  form.appendChild(mkField('开屏底层背景图（留空自动用当前美化背景）', bgInp));
 
   const quoteArea = document.createElement('textarea');
   quoteArea.className = 'aviana-modal-input aviana-sp-textarea';
@@ -348,7 +420,10 @@ export function openSplashConfiguratorModal() {
   const syncFieldVis = () => {
     const isBook = modeSel.value === 'book';
     bookGroup.style.display = isBook ? 'flex' : 'none';
-    coverImgField.style.display = isBook && coverCb.checked ? 'flex' : 'none';
+    const hasCov = isBook && coverCb.checked;
+    coverImgField.style.display = hasCov ? 'flex' : 'none';
+    authorField.style.display = hasCov ? 'flex' : 'none';
+    coverStyleField.style.display = hasCov ? 'flex' : 'none';
     pptSecField.style.display = isBook && pptCb.checked ? 'flex' : 'none';
     petalField.style.display = modeSel.value === 'petals' ? 'flex' : 'none';
     pwdField.style.display = modeSel.value === 'lock' ? 'flex' : 'none';
@@ -366,9 +441,7 @@ export function openSplashConfiguratorModal() {
   actions.style.marginTop = '12px';
 
   const closeModal = () => {
-    try {
-      if (dialog.open && typeof dialog.close === 'function') dialog.close();
-    } catch (_) {}
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
     dialog.remove();
   };
 
@@ -392,11 +465,14 @@ export function openSplashConfiguratorModal() {
       bookLayout: layoutSel.value,
       showBookCover: coverCb.checked,
       coverImage: coverImgInp.value.trim(),
+      coverAuthor: authorArea.value.trim(),
+      coverTitleSize: parseInt(sizeRange.value, 10) || 22,
+      coverTitleColor: useCustomColor ? colorInp.value : '',
       autoFlip: pptCb.checked,
       autoFlipSec: Number.isFinite(flipSec) && flipSec >= 0.8 && flipSec <= 20 ? flipSec : 2.5,
       autoFade: fadeCb.checked,
-      title: titleInp.value.trim(),
-      loadingText: loadingInp.value.trim() || DEFAULT_SPLASH.loadingText,
+      title: titleArea.value.trim(),
+      loadingText: loadingArea.value.trim() || DEFAULT_SPLASH.loadingText,
       bgImage: bgInp.value.trim(),
       password: pwdInp.value.trim() || '1234',
       petalIcons: parsePetalIcons(petalInp.value),
