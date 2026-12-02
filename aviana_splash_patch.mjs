@@ -66,9 +66,9 @@ const BODY_SNIPPET = `${BODY_START}
   dialog#aviana-splash-root * { box-sizing: border-box; }
   .av-sp-bgmask {
     position: absolute; inset: 0;
-    background: rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
     pointer-events: none;
   }
   .av-sp-card {
@@ -84,14 +84,14 @@ const BODY_SNIPPET = `${BODY_START}
     display: flex; flex-direction: column; gap: 12px;
   }
 
-  /* 仿真精装书本体 */
+  /* 仿真精装书外壳 */
   .av-sp-card.is-book-theme {
     background: linear-gradient(135deg, #fcf8ee 0%, #f5edd9 100%);
     color: #3d3126;
     border: 1px solid #d8c8ae;
     border-left: 10px solid #8c6b4f;
     border-radius: 6px 14px 14px 6px;
-    padding: 18px 16px 14px 18px;
+    padding: 16px 16px 14px 18px;
     box-shadow:
       4px 4px 0 0 #ebe0ca,
       5px 5px 0 0 #cbb89c,
@@ -99,7 +99,6 @@ const BODY_SNIPPET = `${BODY_START}
       9px 9px 0 0 #bfa989,
       0 18px 36px rgba(35, 22, 10, 0.30);
   }
-  /* 合上封面的精装硬壳外观 */
   .av-sp-card.is-book-cover {
     background: linear-gradient(145deg, #5c4030 0%, #3d281c 100%);
     color: #f6ead4;
@@ -113,133 +112,123 @@ const BODY_SNIPPET = `${BODY_START}
       0 20px 42px rgba(15, 8, 2, 0.45);
   }
   .av-sp-ribbon {
-    position: absolute;
-    top: -4px;
-    right: 22px;
-    width: 18px;
-    height: 36px;
+    position: absolute; top: -4px; right: 22px; width: 18px; height: 36px;
     background: linear-gradient(180deg, #b84a4a, #943434);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.22);
-    pointer-events: none;
-    z-index: 4;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22); pointer-events: none; z-index: 6;
   }
-  .av-sp-book-body {
+
+  /* 双层 3D 真翻书舞台 */
+  .av-sp-book-stage {
     position: relative;
-    min-height: 275px;
+    min-height: 285px;
+    perspective: 1400px;
+    touch-action: pan-y;
+  }
+  .av-sp-book-layer {
+    position: relative;
+    width: 100%;
+    min-height: 285px;
     display: flex; flex-direction: column; justify-content: center; gap: 10px;
     padding: 16px 14px;
     border-radius: 6px;
     background:
-      linear-gradient(90deg, rgba(120, 88, 52, 0.12) 0%, rgba(255, 255, 255, 0) 12%, rgba(255, 255, 255, 0) 94%, rgba(120, 88, 52, 0.06) 100%),
-      repeating-linear-gradient(180deg, transparent 0px, transparent 27px, rgba(160, 132, 96, 0.13) 28px);
-    border: 1px solid rgba(160, 132, 96, 0.26);
-    transform-origin: left center;
-    transition: transform 0.16s ease, opacity 0.16s ease;
-    touch-action: pan-y;
+      linear-gradient(90deg, rgba(120, 88, 52, 0.13) 0%, rgba(255, 255, 255, 0) 12%, rgba(255, 255, 255, 0) 94%, rgba(120, 88, 52, 0.06) 100%),
+      repeating-linear-gradient(180deg, transparent 0px, transparent 27px, rgba(160, 132, 96, 0.13) 28px),
+      #faf3e2;
+    border: 1px solid rgba(160, 132, 96, 0.28);
   }
-  .is-book-cover .av-sp-book-body {
-    background: transparent;
+  .av-sp-book-layer.is-cover-layer {
+    background: linear-gradient(145deg, #5c4030 0%, #3d281c 100%);
     border: 1.5px solid rgba(235, 205, 152, 0.55);
     padding: 18px 14px;
     cursor: pointer;
     overflow: hidden;
   }
-  .av-sp-cover-bg {
+  .av-sp-layer-turning {
     position: absolute;
     inset: 0;
-    background-size: cover;
-    background-position: center;
-    z-index: 0;
+    z-index: 5;
+    transform-origin: left center;
+    transform-style: preserve-3d;
+    transition: transform 0.48s cubic-bezier(0.32, 0.72, 0.28, 1), opacity 0.15s ease;
+    pointer-events: none;
   }
-  .av-sp-cover-scrim {
+  .av-sp-layer-turning .av-sp-book-layer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(25, 16, 10, 0.28) 0%, rgba(25, 16, 10, 0.62) 100%);
-    z-index: 1;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    box-shadow: 6px 0 20px rgba(45, 28, 12, 0.25);
   }
+  .av-sp-page-back {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    transform: rotateY(180deg);
+    background: linear-gradient(90deg, #e5d7be 0%, #f7f0e0 85%, #e8dbc2 100%);
+    border: 1px solid rgba(160, 132, 96, 0.3);
+    box-shadow: inset -14px 0 28px rgba(70, 45, 18, 0.18);
+  }
+  .av-sp-layer-turning.is-cover-turn .av-sp-page-back {
+    background: linear-gradient(90deg, #dfd0b4 0%, #efe4cc 100%);
+  }
+
+  .av-sp-cover-bg { position: absolute; inset: 0; background-size: cover; background-position: center; z-index: 0; }
+  .av-sp-cover-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(25, 16, 10, 0.24) 0%, rgba(25, 16, 10, 0.62) 100%); z-index: 1; }
   .av-sp-cover-inner {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    gap: 14px;
-    padding: 14px 10px;
-    border: 1px solid rgba(235, 205, 152, 0.35);
-    border-radius: 4px;
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 12px; padding: 18px 12px;
+    border: 1px solid rgba(235, 205, 152, 0.38); border-radius: 4px;
+    width: 100%; min-height: 225px;
   }
   .av-sp-cover-title {
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: 2px;
+    font-weight: 700; letter-spacing: 2px; line-height: 1.45;
     font-family: Georgia, "Songti SC", serif;
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.48);
+    white-space: pre-line; word-break: break-word;
+  }
+  .av-sp-cover-author {
+    font-size: 13px; opacity: 0.88; line-height: 1.5;
+    font-family: Georgia, "Songti SC", serif;
+    white-space: pre-line; word-break: break-word;
   }
   .av-sp-cover-tip {
-    font-size: 12.5px;
-    padding: 5px 14px;
-    border-radius: 999px;
-    background: rgba(255, 245, 225, 0.16);
-    border: 1px solid rgba(235, 205, 152, 0.45);
+    font-size: 12px; padding: 5px 14px; border-radius: 999px; margin-top: 4px;
+    background: rgba(255, 245, 225, 0.16); border: 1px solid rgba(235, 205, 152, 0.45);
   }
-  .av-sp-book-body.is-flip-out-next { transform: perspective(900px) rotateY(-22deg); opacity: 0.18; }
-  .av-sp-book-body.is-flip-out-prev { transform: perspective(900px) rotateY(18deg); opacity: 0.18; }
-  .av-sp-book-body.is-flip-in-next { transform: perspective(900px) rotateY(16deg); opacity: 0.2; }
-  .av-sp-book-body.is-flip-in-prev { transform: perspective(900px) rotateY(-18deg); opacity: 0.2; }
 
-  .av-sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px dashed rgba(140, 110, 78, 0.32); }
-  .is-book-cover .av-sp-head { border-bottom-color: rgba(235, 205, 152, 0.28); }
-  .av-sp-title { font-size: 15.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Georgia, "Songti SC", serif; }
-  .av-sp-sub { font-size: 12px; opacity: 0.78; padding-right: 24px; }
+  .av-sp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px dashed rgba(140, 110, 78, 0.32); }
+  .av-sp-title { font-size: 15.5px; font-weight: 700; line-height: 1.38; font-family: Georgia, "Songti SC", serif; white-space: pre-line; word-break: break-word; }
+  .av-sp-sub { font-size: 12px; opacity: 0.78; padding-right: 24px; flex-shrink: 0; }
 
   .av-sp-single { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
   .av-sp-photo {
-    position: relative;
-    padding: 7px 7px 14px 7px;
-    background: #fffdf8;
-    border: 1px solid rgba(150, 125, 95, 0.35);
-    border-radius: 6px;
-    box-shadow: 0 5px 14px rgba(55, 38, 20, 0.18);
-    transform: rotate(-1.2deg);
+    position: relative; padding: 7px 7px 14px 7px; background: #fffdf8;
+    border: 1px solid rgba(150, 125, 95, 0.35); border-radius: 6px;
+    box-shadow: 0 5px 14px rgba(55, 38, 20, 0.18); transform: rotate(-1.2deg);
   }
   .av-sp-photo::before {
-    content: "";
-    position: absolute;
-    top: -8px;
-    left: 50%;
-    transform: translateX(-50%) rotate(2deg);
-    width: 48px;
-    height: 15px;
-    background: rgba(215, 190, 145, 0.65);
-    border: 1px solid rgba(180, 150, 105, 0.35);
+    content: ""; position: absolute; top: -8px; left: 50%; transform: translateX(-50%) rotate(2deg);
+    width: 48px; height: 15px; background: rgba(215, 190, 145, 0.65); border: 1px solid rgba(180, 150, 105, 0.35);
   }
-  .av-sp-photo img {
-    display: block;
-    width: 164px; height: 204px; max-width: 52vw;
-    border-radius: 4px; object-fit: cover;
-  }
+  .av-sp-photo img { display: block; width: 164px; height: 204px; max-width: 52vw; border-radius: 4px; object-fit: cover; }
   .av-sp-char-name { font-size: 17px; font-weight: 700; font-family: Georgia, "Songti SC", serif; letter-spacing: 0.5px; }
-  .av-sp-quote { font-size: 14px; line-height: 1.75; opacity: 0.92; word-break: break-word; font-family: Georgia, "Songti SC", serif; padding: 0 6px; }
+  .av-sp-quote { font-size: 14px; line-height: 1.75; opacity: 0.92; word-break: break-word; font-family: Georgia, "Songti SC", serif; padding: 0 6px; white-space: pre-line; }
   .av-sp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   .av-sp-grid.is-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
   .av-sp-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; }
-  .av-sp-cell img {
-    width: 72px; height: 90px; padding: 3px; background: #fffdf8;
-    border-radius: 6px; object-fit: cover;
-    border: 1px solid rgba(150, 125, 95, 0.42);
-    box-shadow: 0 2px 6px rgba(55, 38, 20, 0.14);
-  }
+  .av-sp-cell img { width: 72px; height: 90px; padding: 3px; background: #fffdf8; border-radius: 6px; object-fit: cover; border: 1px solid rgba(150, 125, 95, 0.42); box-shadow: 0 2px 6px rgba(55, 38, 20, 0.14); }
   .av-sp-grid.is-6 .av-sp-cell img { width: 60px; height: 76px; }
   .av-sp-cell span { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .av-sp-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .av-sp-btn {
     padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 12px;
     color: inherit; background: rgba(128, 128, 128, 0.14);
-    border: 1px solid rgba(128, 128, 128, 0.3);
-    touch-action: manipulation; white-space: nowrap;
+    border: 1px solid rgba(128, 128, 128, 0.3); touch-action: manipulation; white-space: nowrap;
   }
   .is-book-theme .av-sp-btn { background: rgba(140, 107, 79, 0.10); border-color: rgba(140, 107, 79, 0.32); }
   .is-book-cover .av-sp-btn { background: rgba(255, 245, 225, 0.14); border-color: rgba(235, 205, 152, 0.38); color: #f6ead4; }
@@ -249,50 +238,42 @@ const BODY_SNIPPET = `${BODY_START}
   .av-sp-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--av-ac, #8ab4f8); }
   .av-sp-dot.filled { background: var(--av-ac, #8ab4f5); }
   .av-sp-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .av-sp-key {
-    padding: 12px 0; border-radius: 12px; font-size: 17px; font-weight: 600; cursor: pointer;
-    color: inherit; background: rgba(128, 128, 128, 0.13);
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.25));
-    touch-action: manipulation;
-  }
+  .av-sp-key { padding: 12px 0; border-radius: 12px; font-size: 17px; font-weight: 600; cursor: pointer; color: inherit; background: rgba(128, 128, 128, 0.13); border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.25)); touch-action: manipulation; }
   .av-sp-key:active { transform: scale(0.94); }
-  .av-sp-input {
-    width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 16px; outline: none;
-    color: inherit; background: rgba(128, 128, 128, 0.12);
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.35));
-  }
-  .av-sp-petal-stage {
-    position: relative; height: 220px; border-radius: 12px; overflow: hidden;
-    background: rgba(128, 128, 128, 0.08);
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.22));
-    display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
-  }
-  .av-sp-petal {
-    position: absolute; font-size: 26px; cursor: pointer;
-    padding: 8px; min-width: 42px; min-height: 42px;
-    touch-action: manipulation;
-    display: inline-flex; align-items: center; justify-content: center;
-    transition: transform 0.2s ease, opacity 0.2s ease, left 0.45s ease, top 0.45s ease;
-    z-index: 3;
-  }
+  .av-sp-input { width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 16px; outline: none; color: inherit; background: rgba(128, 128, 128, 0.12); border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.35)); }
+  .av-sp-petal-stage { position: relative; height: 220px; border-radius: 12px; overflow: hidden; background: rgba(128, 128, 128, 0.08); border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.22)); display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; }
+  .av-sp-petal { position: absolute; font-size: 26px; cursor: pointer; padding: 8px; min-width: 42px; min-height: 42px; touch-action: manipulation; display: inline-flex; align-items: center; justify-content: center; transition: transform 0.2s ease, opacity 0.2s ease, left 0.45s ease, top 0.45s ease; z-index: 3; }
   .av-sp-petal img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
   @keyframes avFloatA { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(24px, -22px) rotate(18deg); } 100% { transform: translate(-18px, 18px) rotate(-14deg); } }
   @keyframes avFloatB { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-26px, 20px) rotate(-20deg); } 100% { transform: translate(20px, -16px) rotate(15deg); } }
   @keyframes avFloatC { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(16px, 26px) rotate(12deg); } 100% { transform: translate(-22px, -20px) rotate(-18deg); } }
-  .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.82; padding-top: 6px; border-top: 1px dashed rgba(140, 110, 78, 0.22); }
+  .av-sp-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; font-size: 12px; opacity: 0.85; padding-top: 6px; border-top: 1px dashed rgba(140, 110, 78, 0.22); }
   .is-book-cover .av-sp-foot { border-top-color: rgba(235, 205, 152, 0.28); }
-  .av-sp-skip { text-decoration: underline; cursor: pointer; padding: 4px; touch-action: manipulation; }
+  .av-sp-status { white-space: pre-line; line-height: 1.45; }
+  .av-sp-skip { text-decoration: underline; cursor: pointer; padding: 4px; touch-action: manipulation; white-space: nowrap; flex-shrink: 0; }
 
-  .av-sp-mini-pill {
+  /* 精致玻璃态等待卡片（支持多行加载文字+当前美化背景） */
+  .av-sp-wait-box {
     position: relative; z-index: 2;
-    padding: 12px 22px; border-radius: 999px;
-    background: var(--av-card, rgba(255, 255, 255, 0.16));
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.3));
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    font-size: 13.5px; font-weight: 600;
-    animation: avPulse 1.6s ease-in-out infinite;
+    max-width: 320px; min-width: 210px;
+    padding: 20px 24px; border-radius: 20px;
+    background: var(--av-card, rgba(255, 255, 255, 0.18));
+    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.32));
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
   }
-  @keyframes avPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+  .av-sp-wait-ring {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2.5px solid rgba(128, 128, 128, 0.22);
+    border-top-color: var(--av-ac, #4691f5);
+    animation: avSpin 0.9s linear infinite;
+  }
+  @keyframes avSpin { to { transform: rotate(360deg); } }
+  .av-sp-wait-txt {
+    font-size: 14px; font-weight: 600; line-height: 1.55;
+    white-space: pre-line; word-break: break-word;
+  }
 </style>
 <script>
 (function(){
@@ -306,13 +287,18 @@ const BODY_SNIPPET = `${BODY_START}
   try { chars = JSON.parse(localStorage.getItem('aviana_splash_chars_cache_v1') || '[]'); } catch(e) {}
   if (!Array.isArray(chars)) chars = [];
 
+  function normLines(s) {
+    return String(s || '').split('\\\\n').join('\\n').trim();
+  }
+
   var mode = cfg.mode || 'book';
   var theme = cfg.theme || {};
   var bg = theme.bg || '#181a22';
   var fg = theme.fg || '#f0f2f5';
   var bd = theme.bd || 'rgba(128,128,128,0.3)';
   var ac = theme.ac || '#4691f5';
-  var loadingText = (typeof cfg.loadingText === 'string' && cfg.loadingText.trim()) ? cfg.loadingText.trim() : '正在唤醒酒馆…';
+  var effectiveBgImg = (cfg.bgImage && cfg.bgImage.trim()) || (theme.bgImg && theme.bgImg.trim()) || '';
+  var loadingText = normLines(cfg.loadingText) || '正在唤醒酒馆…';
 
   document.documentElement.appendChild(root);
   root.style.cssText = [
@@ -351,8 +337,8 @@ const BODY_SNIPPET = `${BODY_START}
     e.stopPropagation();
   });
 
-  if (cfg.bgImage) {
-    root.style.setProperty('background-image', 'url("' + cfg.bgImage.replace(/"/g, '%22') + '")', 'important');
+  if (effectiveBgImg) {
+    root.style.setProperty('background-image', 'url("' + effectiveBgImg.replace(/"/g, '%22') + '")', 'important');
     var bgMask = document.createElement('div');
     bgMask.className = 'av-sp-bgmask';
     root.appendChild(bgMask);
@@ -406,17 +392,23 @@ const BODY_SNIPPET = `${BODY_START}
     }
     clearInterval(pptTimer);
     card.style.display = 'none';
-    if (!root.querySelector('.av-sp-mini-pill')) {
-      var pill = document.createElement('div');
-      pill.className = 'av-sp-mini-pill';
-      pill.textContent = '✨ ' + loadingText;
-      root.appendChild(pill);
+    if (!root.querySelector('.av-sp-wait-box')) {
+      var box = document.createElement('div');
+      box.className = 'av-sp-wait-box';
+      var ring = document.createElement('div');
+      ring.className = 'av-sp-wait-ring';
+      var txt = document.createElement('div');
+      txt.className = 'av-sp-wait-txt';
+      txt.textContent = loadingText;
+      box.appendChild(ring);
+      box.appendChild(txt);
+      root.appendChild(box);
     }
   }
 
   function tryAutoExit() {
     if (!stReady || !lockUnlocked) return;
-    if (cfg.autoFade !== false || mode === 'lock' || root.querySelector('.av-sp-mini-pill')) {
+    if (cfg.autoFade !== false || mode === 'lock' || root.querySelector('.av-sp-wait-box')) {
       dismissSplash();
     } else {
       var stEl = root.querySelector('.av-sp-status');
@@ -447,11 +439,12 @@ const BODY_SNIPPET = `${BODY_START}
     card.appendChild(ribbon);
   }
 
+  var rawCustomTitle = normLines(cfg.title);
   var head = document.createElement('div');
   head.className = 'av-sp-head';
   var title = document.createElement('div');
   title.className = 'av-sp-title';
-  var bookTitle = cfg.title || (mode === 'lock' ? '🔐 请输入通行密码' : mode === 'petals' ? '🌸 轻点解闷' : '📖 角色手账');
+  var bookTitle = rawCustomTitle || (mode === 'lock' ? '🔐 请输入通行密码' : mode === 'petals' ? '🌸 轻点解闷' : '📖 角色手账');
   title.textContent = bookTitle;
   var sub = document.createElement('div');
   sub.className = 'av-sp-sub';
@@ -469,14 +462,17 @@ const BODY_SNIPPET = `${BODY_START}
     var list = shuffleArr(rawList);
     var totalPages = Math.max(1, Math.ceil(list.length / perPage));
     var hasCover = cfg.showBookCover !== false;
-    var page = hasCover ? -1 : 0; // -1 代表合上的精装封面
+    var page = hasCover ? -1 : 0;
     var flipping = false;
     var autoPlaying = cfg.autoFlip !== false;
     var flipMs = Math.max(800, Math.round((Number(cfg.autoFlipSec) || 2.5) * 1000));
 
-    var body = document.createElement('div');
-    body.className = 'av-sp-book-body';
-    card.appendChild(body);
+    var stage = document.createElement('div');
+    stage.className = 'av-sp-book-stage';
+    var underLayer = document.createElement('div');
+    underLayer.className = 'av-sp-book-layer';
+    stage.appendChild(underLayer);
+    card.appendChild(stage);
 
     var nav = document.createElement('div');
     nav.className = 'av-sp-nav';
@@ -508,43 +504,48 @@ const BODY_SNIPPET = `${BODY_START}
     nav.appendChild(nextBtn);
     card.appendChild(nav);
 
-    function renderPageContent() {
-      body.textContent = '';
-      var isCover = (page === -1);
-      card.classList.toggle('is-book-cover', isCover);
-      card.classList.toggle('is-book-theme', !isCover);
+    function buildPageInto(targetLayer, pageIdx) {
+      targetLayer.textContent = '';
+      var isCover = (pageIdx === -1);
+      targetLayer.className = 'av-sp-book-layer' + (isCover ? ' is-cover-layer' : '');
 
       if (isCover) {
-        pageInfo.textContent = '封面';
-        prevBtn.textContent = '◀ 尾页';
-        nextBtn.textContent = '翻开 ▶';
         if (cfg.coverImage) {
           var bgDiv = document.createElement('div');
           bgDiv.className = 'av-sp-cover-bg';
           bgDiv.style.backgroundImage = 'url("' + cfg.coverImage.replace(/"/g, '%22') + '")';
           var scrim = document.createElement('div');
           scrim.className = 'av-sp-cover-scrim';
-          body.appendChild(bgDiv);
-          body.appendChild(scrim);
+          targetLayer.appendChild(bgDiv);
+          targetLayer.appendChild(scrim);
         }
         var inner = document.createElement('div');
         inner.className = 'av-sp-cover-inner';
         var cTitle = document.createElement('div');
         cTitle.className = 'av-sp-cover-title';
-        cTitle.textContent = bookTitle.replace(/^📖\s*/, '');
+        cTitle.textContent = rawCustomTitle || '角色手账';
+        cTitle.style.fontSize = (Number(cfg.coverTitleSize) || 22) + 'px';
+        if (cfg.coverTitleColor) cTitle.style.color = cfg.coverTitleColor;
+        inner.appendChild(cTitle);
+
+        var authorTxt = normLines(cfg.coverAuthor);
+        if (authorTxt) {
+          var cAuth = document.createElement('div');
+          cAuth.className = 'av-sp-cover-author';
+          cAuth.textContent = authorTxt;
+          if (cfg.coverTitleColor) cAuth.style.color = cfg.coverTitleColor;
+          inner.appendChild(cAuth);
+        }
+
         var cTip = document.createElement('div');
         cTip.className = 'av-sp-cover-tip';
         cTip.textContent = '轻点封面翻开书页 ›';
-        inner.appendChild(cTitle);
         inner.appendChild(cTip);
-        body.appendChild(inner);
+        targetLayer.appendChild(inner);
         return;
       }
 
-      prevBtn.textContent = '◀ 上页';
-      nextBtn.textContent = '下页 ▶';
-      pageInfo.textContent = (page + 1) + ' / ' + totalPages;
-      var slice = list.slice(page * perPage, page * perPage + perPage);
+      var slice = list.slice(pageIdx * perPage, pageIdx * perPage + perPage);
       if (slice.length && slice[0].isQuote) {
         var qBox = document.createElement('div');
         qBox.className = 'av-sp-single';
@@ -552,7 +553,7 @@ const BODY_SNIPPET = `${BODY_START}
         qTxt.className = 'av-sp-quote';
         qTxt.textContent = '“' + slice[0].quote + '”';
         qBox.appendChild(qTxt);
-        body.appendChild(qBox);
+        targetLayer.appendChild(qBox);
       } else if (perPage === 1 && slice[0]) {
         var c = slice[0];
         var wrap = document.createElement('div');
@@ -569,7 +570,7 @@ const BODY_SNIPPET = `${BODY_START}
         nm.className = 'av-sp-char-name';
         nm.textContent = c.name;
         wrap.appendChild(nm);
-        body.appendChild(wrap);
+        targetLayer.appendChild(wrap);
       } else {
         var grid = document.createElement('div');
         grid.className = 'av-sp-grid' + (perPage === 6 ? ' is-6' : '');
@@ -586,7 +587,23 @@ const BODY_SNIPPET = `${BODY_START}
           cell.appendChild(sp);
           grid.appendChild(cell);
         });
-        body.appendChild(grid);
+        targetLayer.appendChild(grid);
+      }
+    }
+
+    function syncBookChrome(pageIdx) {
+      var isCover = (pageIdx === -1);
+      card.classList.toggle('is-book-cover', isCover);
+      card.classList.toggle('is-book-theme', !isCover);
+      head.style.display = isCover ? 'none' : 'flex';
+      if (isCover) {
+        pageInfo.textContent = '封面';
+        prevBtn.textContent = '◀ 尾页';
+        nextBtn.textContent = '翻开 ▶';
+      } else {
+        prevBtn.textContent = '◀ 上页';
+        nextBtn.textContent = '下页 ▶';
+        pageInfo.textContent = (pageIdx + 1) + ' / ' + totalPages;
       }
     }
 
@@ -601,23 +618,58 @@ const BODY_SNIPPET = `${BODY_START}
 
     function flipTo(dir, fromUser) {
       if (flipping) return;
+      var targetPage = nextPageIdx(page, dir);
+      if (targetPage === page) return;
       if (fromUser && autoPlaying) restartAutoFlip();
       flipping = true;
-      var outCls = dir > 0 ? 'is-flip-out-next' : 'is-flip-out-prev';
-      var inCls = dir > 0 ? 'is-flip-in-next' : 'is-flip-in-prev';
-      body.classList.add(outCls);
-      setTimeout(function(){
-        page = nextPageIdx(page, dir);
-        body.classList.remove(outCls);
-        body.classList.add(inCls);
-        renderPageContent();
-        requestAnimationFrame(function(){
-          requestAnimationFrame(function(){
-            body.classList.remove(inCls);
-            setTimeout(function(){ flipping = false; }, 160);
-          });
-        });
-      }, 150);
+
+      var turning = document.createElement('div');
+      var turnFront = document.createElement('div');
+      var turnBack = document.createElement('div');
+      turnBack.className = 'av-sp-page-back';
+
+      if (dir > 0) {
+        // 往后翻：底层立刻露出下一页，顶层当前页沿着左书脊向左边掀开 145°
+        turning.className = 'av-sp-layer-turning' + (page === -1 ? ' is-cover-turn' : '');
+        buildPageInto(turnFront, page);
+        turning.appendChild(turnFront);
+        turning.appendChild(turnBack);
+
+        page = targetPage;
+        buildPageInto(underLayer, page);
+        syncBookChrome(page);
+        stage.appendChild(turning);
+
+        turning.style.transform = 'rotateY(0deg)';
+        turning.style.opacity = '1';
+        void turning.offsetWidth;
+        turning.style.transform = 'rotateY(-145deg)';
+        setTimeout(function(){ turning.style.opacity = '0'; }, 330);
+        setTimeout(function(){ turning.remove(); flipping = false; }, 500);
+      } else {
+        // 往前翻：底层保持当前页，顶层把上一页从左边 -145° 翻回来盖到书面上
+        turning.className = 'av-sp-layer-turning' + (targetPage === -1 ? ' is-cover-turn' : '');
+        buildPageInto(turnFront, targetPage);
+        turning.appendChild(turnFront);
+        turning.appendChild(turnBack);
+        stage.appendChild(turning);
+
+        turning.style.transition = 'none';
+        turning.style.transform = 'rotateY(-145deg)';
+        turning.style.opacity = '0.2';
+        void turning.offsetWidth;
+        turning.style.transition = '';
+        turning.style.transform = 'rotateY(0deg)';
+        turning.style.opacity = '1';
+
+        setTimeout(function(){
+          page = targetPage;
+          buildPageInto(underLayer, page);
+          syncBookChrome(page);
+          turning.remove();
+          flipping = false;
+        }, 490);
+      }
     }
 
     function restartAutoFlip() {
@@ -637,15 +689,15 @@ const BODY_SNIPPET = `${BODY_START}
 
     prevBtn.onclick = function(){ flipTo(-1, true); };
     nextBtn.onclick = function(){ flipTo(1, true); };
-    body.onclick = function(){
+    stage.onclick = function(){
       if (page === -1) flipTo(1, true);
     };
 
     var swipeX = null;
-    body.addEventListener('touchstart', function(e){
+    stage.addEventListener('touchstart', function(e){
       if (e.touches && e.touches[0]) swipeX = e.touches[0].clientX;
     }, { passive: true });
-    body.addEventListener('touchend', function(e){
+    stage.addEventListener('touchend', function(e){
       if (swipeX === null || !e.changedTouches || !e.changedTouches[0]) return;
       var dx = e.changedTouches[0].clientX - swipeX;
       swipeX = null;
@@ -653,7 +705,8 @@ const BODY_SNIPPET = `${BODY_START}
       else if (dx > 38) flipTo(-1, true);
     }, { passive: true });
 
-    renderPageContent();
+    buildPageInto(underLayer, page);
+    syncBookChrome(page);
     if (autoPlaying) restartAutoFlip();
   }
 
