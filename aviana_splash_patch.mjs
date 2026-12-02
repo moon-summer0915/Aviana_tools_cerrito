@@ -66,7 +66,7 @@ const BODY_SNIPPET = `${BODY_START}
   dialog#aviana-splash-root * { box-sizing: border-box; }
   .av-sp-bgmask {
     position: absolute; inset: 0;
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(0, 0, 0, 0.24);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     pointer-events: none;
@@ -82,41 +82,106 @@ const BODY_SNIPPET = `${BODY_START}
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     display: flex; flex-direction: column; gap: 12px;
+    transition: opacity 0.25s ease, transform 0.25s ease;
   }
-  .av-sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .av-sp-title { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .av-sp-sub { font-size: 12px; opacity: 0.78; }
+
+  /* 仿真书本外观 */
+  .av-sp-card.is-book-theme {
+    background: linear-gradient(135deg, #fcf8ee 0%, #f5edd9 100%);
+    color: #3d3126;
+    border: 1px solid #d8c8ae;
+    border-left: 10px solid #8c6b4f;
+    border-radius: 6px 14px 14px 6px;
+    padding: 18px 16px 14px 18px;
+    box-shadow:
+      4px 4px 0 0 #ebe0ca,
+      5px 5px 0 0 #cbb89c,
+      8px 8px 0 0 #e2d4ba,
+      9px 9px 0 0 #bfa989,
+      0 18px 36px rgba(35, 22, 10, 0.30);
+  }
+  .av-sp-ribbon {
+    position: absolute;
+    top: -4px;
+    right: 22px;
+    width: 18px;
+    height: 36px;
+    background: linear-gradient(180deg, #b84a4a, #943434);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+    pointer-events: none;
+  }
   .av-sp-book-body {
-    min-height: 255px; display: flex; flex-direction: column; justify-content: center; gap: 10px;
-    padding: 14px 12px; border-radius: 12px;
-    background: rgba(128, 128, 128, 0.10);
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.25));
+    position: relative;
+    min-height: 270px;
+    display: flex; flex-direction: column; justify-content: center; gap: 10px;
+    padding: 16px 14px;
+    border-radius: 6px;
+    background:
+      linear-gradient(90deg, rgba(120, 88, 52, 0.12) 0%, rgba(255, 255, 255, 0) 12%, rgba(255, 255, 255, 0) 94%, rgba(120, 88, 52, 0.06) 100%),
+      repeating-linear-gradient(180deg, transparent 0px, transparent 27px, rgba(160, 132, 96, 0.13) 28px);
+    border: 1px solid rgba(160, 132, 96, 0.26);
+    transform-origin: left center;
+    transition: transform 0.16s ease, opacity 0.16s ease;
+    touch-action: pan-y;
   }
-  .av-sp-single { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
-  .av-sp-single img {
-    width: 168px; height: 212px; max-width: 56vw;
-    border-radius: 16px; object-fit: cover;
-    border: 2px solid var(--av-ac, #8ab4f8);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  .av-sp-book-body.is-flip-out-next { transform: perspective(900px) rotateY(-22deg); opacity: 0.18; }
+  .av-sp-book-body.is-flip-out-prev { transform: perspective(900px) rotateY(18deg); opacity: 0.18; }
+  .av-sp-book-body.is-flip-in-next { transform: perspective(900px) rotateY(16deg); opacity: 0.2; }
+  .av-sp-book-body.is-flip-in-prev { transform: perspective(900px) rotateY(-18deg); opacity: 0.2; }
+
+  .av-sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px dashed rgba(140, 110, 78, 0.32); }
+  .av-sp-title { font-size: 15.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Georgia, "Songti SC", serif; }
+  .av-sp-sub { font-size: 12px; opacity: 0.72; padding-right: 26px; }
+  .is-book-theme .av-sp-sub { padding-right: 24px; }
+
+  .av-sp-single { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
+  .av-sp-photo {
+    position: relative;
+    padding: 7px 7px 14px 7px;
+    background: #fffdf8;
+    border: 1px solid rgba(150, 125, 95, 0.35);
+    border-radius: 6px;
+    box-shadow: 0 5px 14px rgba(55, 38, 20, 0.18);
+    transform: rotate(-1.2deg);
   }
-  .av-sp-char-name { font-size: 17px; font-weight: 700; }
-  .av-sp-quote { font-size: 13.5px; line-height: 1.55; opacity: 0.92; word-break: break-word; }
-  .av-sp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .av-sp-grid.is-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .av-sp-photo::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    transform: translateX(-50%) rotate(2deg);
+    width: 48px;
+    height: 15px;
+    background: rgba(215, 190, 145, 0.65);
+    border: 1px solid rgba(180, 150, 105, 0.35);
+  }
+  .av-sp-photo img {
+    display: block;
+    width: 164px; height: 204px; max-width: 52vw;
+    border-radius: 4px; object-fit: cover;
+  }
+  .av-sp-char-name { font-size: 17px; font-weight: 700; font-family: Georgia, "Songti SC", serif; letter-spacing: 0.5px; }
+  .av-sp-quote { font-size: 14px; line-height: 1.75; opacity: 0.92; word-break: break-word; font-family: Georgia, "Songti SC", serif; padding: 0 6px; }
+  .av-sp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .av-sp-grid.is-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
   .av-sp-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; }
   .av-sp-cell img {
-    width: 72px; height: 90px; border-radius: 12px; object-fit: cover;
-    border: 1px solid var(--av-bd, rgba(128,128,128,0.35));
+    width: 72px; height: 90px; padding: 3px; background: #fffdf8;
+    border-radius: 6px; object-fit: cover;
+    border: 1px solid rgba(150, 125, 95, 0.42);
+    box-shadow: 0 2px 6px rgba(55, 38, 20, 0.14);
   }
-  .av-sp-grid.is-6 .av-sp-cell img { width: 62px; height: 78px; border-radius: 10px; }
-  .av-sp-cell span { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .av-sp-grid.is-6 .av-sp-cell img { width: 60px; height: 76px; }
+  .av-sp-cell span { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .av-sp-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .av-sp-btn {
     padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px;
     color: inherit; background: rgba(128, 128, 128, 0.14);
-    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.3));
+    border: 1px solid rgba(128, 128, 128, 0.3);
     touch-action: manipulation;
   }
+  .is-book-theme .av-sp-btn { background: rgba(140, 107, 79, 0.10); border-color: rgba(140, 107, 79, 0.32); }
   .av-sp-btn:active { transform: scale(0.96); }
   .av-sp-btn.is-primary { background: var(--av-ac, #4691f5); color: #fff; border-color: transparent; font-weight: 600; }
   .av-sp-dots { display: flex; justify-content: center; gap: 8px; padding: 6px 0; }
@@ -150,23 +215,23 @@ const BODY_SNIPPET = `${BODY_START}
     z-index: 3;
   }
   .av-sp-petal img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
-  @keyframes avFloatA {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    50% { transform: translate(24px, -22px) rotate(18deg); }
-    100% { transform: translate(-18px, 18px) rotate(-14deg); }
+  @keyframes avFloatA { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(24px, -22px) rotate(18deg); } 100% { transform: translate(-18px, 18px) rotate(-14deg); } }
+  @keyframes avFloatB { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-26px, 20px) rotate(-20deg); } 100% { transform: translate(20px, -16px) rotate(15deg); } }
+  @keyframes avFloatC { 0% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(16px, 26px) rotate(12deg); } 100% { transform: translate(-22px, -20px) rotate(-18deg); } }
+  .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.78; padding-top: 4px; border-top: 1px dashed rgba(140, 110, 78, 0.22); }
+  .av-sp-skip { text-decoration: underline; cursor: pointer; padding: 4px; touch-action: manipulation; }
+
+  /* 收起大卡片后的极简主题色等待胶囊（绝不露出原生丑开屏） */
+  .av-sp-mini-pill {
+    position: relative; z-index: 2;
+    padding: 12px 22px; border-radius: 999px;
+    background: var(--av-card, rgba(255, 255, 255, 0.16));
+    border: 1px solid var(--av-bd, rgba(128, 128, 128, 0.3));
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    font-size: 13.5px; font-weight: 600;
+    animation: avPulse 1.6s ease-in-out infinite;
   }
-  @keyframes avFloatB {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    50% { transform: translate(-26px, 20px) rotate(-20deg); }
-    100% { transform: translate(20px, -16px) rotate(15deg); }
-  }
-  @keyframes avFloatC {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    50% { transform: translate(16px, 26px) rotate(12deg); }
-    100% { transform: translate(-22px, -20px) rotate(-18deg); }
-  }
-  .av-sp-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.85; padding-top: 4px; }
-  .av-sp-skip { text-decoration: underline; cursor: pointer; opacity: 0.78; padding: 4px; touch-action: manipulation; }
+  @keyframes avPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
 </style>
 <script>
 (function(){
@@ -241,7 +306,6 @@ const BODY_SNIPPET = `${BODY_START}
   var lockUnlocked = (mode !== 'lock');
   var dismissed = false;
 
-  // 关键：当酒馆 1.19 自己的 <dialog> 加载框弹出时，立即把我们的 <dialog> 提到顶层，否则所有按钮都会被锁死点不动
   var topObs = new MutationObserver(function(){
     if (dismissed || typeof root.showModal !== 'function') return;
     var dlgs = document.querySelectorAll('dialog[open]');
@@ -271,13 +335,29 @@ const BODY_SNIPPET = `${BODY_START}
     }, 480);
   }
 
+  function minimizeToCleanWait() {
+    if (stReady && lockUnlocked) {
+      dismissSplash();
+      return;
+    }
+    card.style.display = 'none';
+    if (!root.querySelector('.av-sp-mini-pill')) {
+      var pill = document.createElement('div');
+      pill.className = 'av-sp-mini-pill';
+      pill.textContent = '✨ 正在载入酒馆，马上就好…';
+      root.appendChild(pill);
+    }
+  }
+
   function tryAutoExit() {
     if (!stReady || !lockUnlocked) return;
-    if (cfg.autoFade !== false || mode === 'lock') {
+    if (cfg.autoFade !== false || mode === 'lock' || root.querySelector('.av-sp-mini-pill')) {
       dismissSplash();
     } else {
       var stEl = root.querySelector('.av-sp-status');
-      if (stEl) stEl.textContent = '✨ 加载完成 · 点右下角进入';
+      var skEl = root.querySelector('.av-sp-skip');
+      if (stEl) stEl.textContent = '✨ 加载完成';
+      if (skEl) skEl.textContent = '立即进入 ›';
     }
   }
 
@@ -293,8 +373,14 @@ const BODY_SNIPPET = `${BODY_START}
   }
 
   var card = document.createElement('div');
-  card.className = 'av-sp-card';
+  card.className = 'av-sp-card' + (mode === 'book' ? ' is-book-theme' : '');
   root.appendChild(card);
+
+  if (mode === 'book') {
+    var ribbon = document.createElement('div');
+    ribbon.className = 'av-sp-ribbon';
+    card.appendChild(ribbon);
+  }
 
   var head = document.createElement('div');
   head.className = 'av-sp-head';
@@ -314,10 +400,10 @@ const BODY_SNIPPET = `${BODY_START}
     var rawList = (layout === 'quotes' || chars.length === 0)
       ? quotes.map(function(q){ return { isQuote: true, quote: q }; })
       : chars;
-    // 每次进入都洗牌，确保上下页切换的是随机角色
     var list = shuffleArr(rawList);
     var totalPages = Math.max(1, Math.ceil(list.length / perPage));
     var page = 0;
+    var flipping = false;
 
     var body = document.createElement('div');
     body.className = 'av-sp-book-body';
@@ -331,6 +417,7 @@ const BODY_SNIPPET = `${BODY_START}
     prevBtn.textContent = '◀ 上一页';
     var pageInfo = document.createElement('span');
     pageInfo.className = 'av-sp-sub';
+    pageInfo.style.paddingRight = '0';
     var nextBtn = document.createElement('button');
     nextBtn.type = 'button';
     nextBtn.className = 'av-sp-btn';
@@ -340,9 +427,9 @@ const BODY_SNIPPET = `${BODY_START}
     nav.appendChild(nextBtn);
     card.appendChild(nav);
 
-    function renderPage() {
+    function renderPageContent() {
       body.textContent = '';
-      pageInfo.textContent = (page + 1) + ' / ' + totalPages;
+      pageInfo.textContent = '第 ' + (page + 1) + ' / ' + totalPages + ' 页';
       var slice = list.slice(page * perPage, page * perPage + perPage);
       if (slice.length && slice[0].isQuote) {
         var qBox = document.createElement('div');
@@ -357,9 +444,12 @@ const BODY_SNIPPET = `${BODY_START}
         var wrap = document.createElement('div');
         wrap.className = 'av-sp-single';
         if (c.img) {
+          var frame = document.createElement('div');
+          frame.className = 'av-sp-photo';
           var im = document.createElement('img');
           im.src = c.img;
-          wrap.appendChild(im);
+          frame.appendChild(im);
+          wrap.appendChild(frame);
         }
         var nm = document.createElement('div');
         nm.className = 'av-sp-char-name';
@@ -385,9 +475,44 @@ const BODY_SNIPPET = `${BODY_START}
         body.appendChild(grid);
       }
     }
-    prevBtn.onclick = function(){ page = (page - 1 + totalPages) % totalPages; renderPage(); };
-    nextBtn.onclick = function(){ page = (page + 1) % totalPages; renderPage(); };
-    renderPage();
+
+    function flipTo(dir) {
+      if (flipping || totalPages <= 1) return;
+      flipping = true;
+      var outCls = dir > 0 ? 'is-flip-out-next' : 'is-flip-out-prev';
+      var inCls = dir > 0 ? 'is-flip-in-next' : 'is-flip-in-prev';
+      body.classList.add(outCls);
+      setTimeout(function(){
+        page = (page + dir + totalPages) % totalPages;
+        body.classList.remove(outCls);
+        body.classList.add(inCls);
+        renderPageContent();
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){
+            body.classList.remove(inCls);
+            setTimeout(function(){ flipping = false; }, 160);
+          });
+        });
+      }, 150);
+    }
+
+    prevBtn.onclick = function(){ flipTo(-1); };
+    nextBtn.onclick = function(){ flipTo(1); };
+
+    // 支持手机在书页上左右滑动翻页
+    var swipeX = null;
+    body.addEventListener('touchstart', function(e){
+      if (e.touches && e.touches[0]) swipeX = e.touches[0].clientX;
+    }, { passive: true });
+    body.addEventListener('touchend', function(e){
+      if (swipeX === null || !e.changedTouches || !e.changedTouches[0]) return;
+      var dx = e.changedTouches[0].clientX - swipeX;
+      swipeX = null;
+      if (dx < -38) flipTo(1);
+      else if (dx > 38) flipTo(-1);
+    }, { passive: true });
+
+    renderPageContent();
   }
 
   if (mode === 'lock') {
@@ -531,10 +656,14 @@ const BODY_SNIPPET = `${BODY_START}
   var statusEl = document.createElement('span');
   statusEl.className = 'av-sp-status';
   statusEl.textContent = '正在唤醒酒馆…';
+  var emergencyTap = 0;
+  statusEl.onclick = function(){
+    if (mode !== 'lock' && ++emergencyTap >= 5) dismissSplash();
+  };
   var skipEl = document.createElement('span');
   skipEl.className = 'av-sp-skip';
-  skipEl.textContent = mode === 'lock' ? '' : '立即进入 ›';
-  skipEl.onclick = dismissSplash;
+  skipEl.textContent = mode === 'lock' ? '' : '收起卡片 ›';
+  skipEl.onclick = minimizeToCleanWait;
   foot.appendChild(statusEl);
   foot.appendChild(skipEl);
   card.appendChild(foot);
