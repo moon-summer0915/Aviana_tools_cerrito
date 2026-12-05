@@ -660,7 +660,6 @@ function openQuickPersonaDialog() {
     return av ? `ch:${av}` : '';
   })();
 
-  // 收集全部人设（优先 powerUserSettings.personas，同时兜底扫描 DOM）
   const allEntries = new Map();
   Object.entries(personasMap).forEach(([id, name]) => {
     if (id) allEntries.set(id, String(name || normalizeName(id)));
@@ -718,7 +717,6 @@ function openQuickPersonaDialog() {
   body.className = 'aviana-qp-body';
   dialog.appendChild(body);
 
-  // 构建分组
   const groupsMap = new Map();
   allEntries.forEach((name, avatarId) => {
     const grps = resolveGroupsForAvatar(avatarId, name, ctx, state.custom);
@@ -863,10 +861,11 @@ export function processQuickPersona(enabled) {
   ensurePersonasMod(syncQuickPersonaBtn);
 
   if (!document.getElementById('aviana-qp-btn')) {
+    const magicBtn = document.getElementById('extensionsMenuButton');
     const leftForm = document.getElementById('leftSendForm');
     const sendForm = document.getElementById('send_form');
-    const targetParent = leftForm || sendForm;
-    if (!targetParent) return;
+    const holder = magicBtn?.parentElement || leftForm || sendForm;
+    if (!holder) return;
 
     const btn = document.createElement('div');
     btn.id = 'aviana-qp-btn';
@@ -882,7 +881,17 @@ export function processQuickPersona(enabled) {
       openQuickPersonaDialog();
     });
 
-    if (leftForm) {
+    // 紧挨着魔法棒右边插入，自动适配 row-reverse 和 order
+    if (magicBtn && magicBtn.parentElement === holder) {
+      const csHolder = getComputedStyle(holder);
+      const magicOrder = getComputedStyle(magicBtn).order;
+      if (magicOrder && magicOrder !== '0') btn.style.order = magicOrder;
+      if (csHolder.flexDirection === 'row-reverse') {
+        holder.insertBefore(btn, magicBtn);
+      } else {
+        magicBtn.after(btn);
+      }
+    } else if (leftForm) {
       leftForm.appendChild(btn);
     } else {
       const ta = document.getElementById('send_textarea');
