@@ -5,6 +5,7 @@ const defCrop = () => ({ xPct: 50, yPct: 50, scale: 100, ox: 0, oy: 0 });
 const STATE = {
   enabled: false,
   docClickBound: false,
+  lastCssText: '',
 };
 
 function getActiveThemeName() {
@@ -24,7 +25,7 @@ function loadCfg() {
     : (s.allowAvatarClick === false ? 'magic' : 'both');
   return {
     layout: ['default', 'left', 'split', 'top', 'hide'].includes(s.layout) ? s.layout : 'default',
-    entryMode, // 'both' 两个都用 | 'magic' 仅魔法棒 | 'avatar' 仅点头像
+    entryMode,
     showFloatBtn: Boolean(s.showFloatBtn),
     bindTheme: s.bindTheme !== false,
     cardMode: ['sync', 'custom', 'off'].includes(s.cardMode) ? s.cardMode : 'sync',
@@ -73,11 +74,19 @@ function getAllTargetImgs() {
   return imgs;
 }
 
-function tagAvatars() {
-  getAllTargetImgs().forEach(({ img }) => {
-    const k = extractAvatarKey(img.getAttribute('src') || img.src);
-    if (k && img.dataset.avKey !== k) img.dataset.avKey = k;
+function tagAndGetImgs() {
+  const items = getAllTargetImgs();
+  items.forEach((it) => {
+    const rawSrc = it.img.getAttribute('src') || it.img.src || '';
+    if (it.img.dataset.avLastSrc !== rawSrc) {
+      it.img.dataset.avLastSrc = rawSrc;
+      const k = extractAvatarKey(rawSrc);
+      if (k) it.img.dataset.avKey = k;
+      else delete it.img.dataset.avKey;
+    }
+    it.key = it.img.dataset.avKey || '';
   });
+  return items;
 }
 
 function unwrapTightClip(img) {
@@ -97,7 +106,16 @@ function clearClipOnAvatarBox(avt) {
   }
 }
 
-function applyInlineCropToImg(img, d, manageClipFrame) {
+function cropSigOf(key, d) {
+  if (!d) return `${key}::none`;
+  return `${key}::${d.xPct},${d.yPct},${d.scale},${d.ox},${d.oy}`;
+}
+
+function applyInlineCropToImg(img, key, d, manageClipFrame) {
+  const sig = cropSigOf(key, d);
+  if (img.dataset.avAppliedSig === sig) return;
+  img.dataset.avAppliedSig = sig;
+
   const avt = img.closest('.avatar');
   const isModified = Boolean(d && (d.scale > 100 || d.ox !== 0 || d.oy !== 0 || d.xPct !== 50 || d.yPct !== 50));
   const needClip = Boolean(d && (d.scale > 100 || d.ox !== 0 || d.oy !== 0));
@@ -176,8 +194,10 @@ function applyInlineCropToImg(img, d, manageClipFrame) {
         }
       } else if (img.dataset.avWaitLoad !== '1') {
         img.dataset.avWaitLoad = '1';
+        delete img.dataset.avAppliedSig;
         img.addEventListener('load', () => {
           delete img.dataset.avWaitLoad;
+          delete img.dataset.avAppliedSig;
           if (STATE.enabled) applyBaseAndAllCrops();
         }, { once: true });
       }
@@ -203,11 +223,14 @@ function applyInlineCropToImg(img, d, manageClipFrame) {
 }
 
 function syncFloatBtn(cfg) {
-  if (!STATE.enabled || !cfg.showFloatBtn) {
-    document.getElementById('av-avt-float-btn')?.remove();
+  const existing = document.getElementById('av-avt-float-btn');
+  const shouldShow = STATE.enabled && cfg.showFloatBtn;
+  if (!shouldShow) {
+    existing?.remove();
     return;
   }
-  if (document.getElementById('av-avt-float-btn')) return;
+  if (existing) return;
+
   const btn = document.createElement('button');
   btn.id = 'av-avt-float-btn';
   btn.type = 'button';
@@ -246,20 +269,12 @@ function syncFloatBtn(cfg) {
 
 function applyBaseAndAllCrops() {
   if (!STATE.enabled) return;
-  tagAvatars();
 
   const c = loadCfg();
   const chatMap = getCropMap(c, false);
   const cardMap = getCropMap(c, true);
   syncFloatBtn(c);
   onAvatarMagicMenuOpened();
-
-  let style = document.getElementById('av-avatar-tuner-style');
-  if (!style) {
-    style = document.createElement('style');
-    style.id = 'av-avatar-tuner-style';
-  }
-  document.head.appendChild(style);
 
   let layoutCss = '';
   const resetPos = `html body #chat .mes .mesAvatarWrapper { position: relative !important; inset: auto !important; top: auto !important; left: auto !important; right: auto !important; bottom: auto !important; }`;
@@ -287,7 +302,7 @@ function applyBaseAndAllCrops() {
     `
     : '';
 
-  style.textContent = `
+  const nextCss = `
     html body #rm_ch_create_block label[for="add_avatar_button"],
     html body #avatar_div label[for="add_avatar_button"] {
       width: fit-content !important;
@@ -343,15 +358,25 @@ function applyBaseAndAllCrops() {
     ${layoutCss}
   `;
 
-  getAllTargetImgs().forEach(({ img, kind }) => {
-    const k = img.dataset.avKey || extractAvatarKey(img.getAttribute('src') || img.src);
-    if (!k) return;
+  let style = document.getElementById('av-avatar-tuner-style');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'av-avatar-tuner-style';
+    document.head.appendChild(style);
+  }
+  if (STATE.lastCssText !== nextCss) {
+    STATE.lastCssText = nextCss;
+    style.textContent = nextCss;
+  }
+
+  tagAndGetImgs().forEach(({ img, kind, key }) => {
+    if (!key) return;
     let raw = null;
-    if (kind === 'chat') raw = chatMap[k];
-    else if (c.cardMode === 'sync') raw = chatMap[k];
-    else if (c.cardMode === 'custom') raw = cardMap[k];
+    if (kind === 'chat') raw = chatMap[key];
+    else if (c.cardMode === 'sync') raw = chatMap[key];
+    else if (c.cardMode === 'custom') raw = cardMap[key];
     const d = raw ? { ...defCrop(), ...raw } : null;
-    applyInlineCropToImg(img, d, true);
+    applyInlineCropToImg(img, key, d, true);
   });
 }
 
@@ -363,16 +388,16 @@ function updateLiveCropFast(key, d, prevNeedClip, scope) {
 
   if (scope === 'chat') {
     document.querySelectorAll(`#chat .mes .avatar img[data-av-key="${safeKey}"]`).forEach((img) => {
-      applyInlineCropToImg(img, d, crossClip);
+      applyInlineCropToImg(img, key, d, crossClip);
     });
   }
   if (scope === 'card' || (scope === 'chat' && cfg.cardMode === 'sync')) {
     document.querySelectorAll(`#rm_print_characters_block .character_select .avatar img[data-av-key="${safeKey}"]`).forEach((img) => {
-      applyInlineCropToImg(img, d, crossClip);
+      applyInlineCropToImg(img, key, d, crossClip);
     });
     const preview = document.getElementById('avatar_load_preview');
     if (preview && (preview.dataset.avKey === key || extractAvatarKey(preview.getAttribute('src') || preview.src) === key)) {
-      applyInlineCropToImg(preview, d, crossClip);
+      applyInlineCropToImg(preview, key, d, crossClip);
     }
   }
 }
@@ -411,7 +436,7 @@ export function openAvatarTunerPanel(initialKey = '', initialName = '', initialS
     old.remove();
   }
 
-  tagAvatars();
+  tagAndGetImgs();
   let curScope = initialScope === 'card' ? 'card' : 'chat';
   let curKey = initialKey;
   let curName = initialName;
@@ -862,6 +887,7 @@ export function onAvatarThemeChanged() {
 export function processAvatarTuner(enabled) {
   STATE.enabled = Boolean(enabled);
   if (!STATE.enabled) {
+    STATE.lastCssText = '';
     document.getElementById('av-avatar-tuner-style')?.remove();
     document.getElementById('av-avatar-panel')?.remove();
     document.getElementById('av-avt-magic-item')?.remove();
@@ -873,6 +899,11 @@ export function processAvatarTuner(enabled) {
       else img.removeAttribute('style');
       delete img.dataset.avImgStyled;
       delete img.dataset.avPrevImgStyle;
+    });
+    document.querySelectorAll('[data-av-applied-sig]').forEach((img) => {
+      delete img.dataset.avAppliedSig;
+      delete img.dataset.avLastSrc;
+      delete img.dataset.avKey;
     });
     document.querySelectorAll('[data-av-clip="1"]').forEach((avt) => {
       const prev = avt.dataset.avPrevStyle || '';
