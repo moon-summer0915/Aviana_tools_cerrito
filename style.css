@@ -30,6 +30,8 @@ dialog.aviana-modal-dialog, dialog.aviana-modal-dialog * {
 }
 .aviana-btn:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 14%, transparent); border-color: var(--SmartThemeEmColor, var(--SmartThemeQuoteColor, rgba(128, 128, 128, 0.45))); }
 .aviana-btn.is-active { background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) 22%, transparent); border-color: var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, rgba(70, 145, 245, 0.72))); font-weight: 600; }
+.aviana-btn-danger { background: rgba(225, 65, 65, 0.18); border-color: rgba(225, 65, 65, 0.55); font-weight: 600; }
+.aviana-btn:disabled { opacity: 0.4; cursor: default; }
 .aviana-btn-mini { padding: 2px 8px; min-height: 23px; font-size: 11.5px; }
 
 .aviana-select {
@@ -81,6 +83,30 @@ dialog.aviana-modal-dialog, dialog.aviana-modal-dialog * {
 .aviana-wi-hidden { display: none !important; }
 
 #world_popup_entries_list.aviana-wi-grouped { display: flex !important; flex-direction: column !important; }
+
+/* 世界书批量清理弹窗 */
+dialog.aviana-wi-batch-dialog[open] {
+  display: flex !important; flex-direction: column !important; gap: 8px !important;
+  max-width: 460px !important; max-height: 82dvh !important; overflow: hidden !important;
+}
+.aviana-wi-batch-list {
+  flex: 1 1 auto; overflow-y: auto; max-height: 50dvh;
+  display: flex; flex-direction: column; gap: 6px; padding-right: 2px;
+}
+.aviana-wi-batch-row {
+  display: flex !important; flex-direction: row !important; align-items: flex-start !important; gap: 8px !important;
+  padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.22));
+  background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 5%, transparent);
+}
+.aviana-wi-batch-row.is-selected {
+  border-color: var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5));
+  background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) 14%, transparent);
+}
+.aviana-wi-batch-row input[type="checkbox"] { margin: 2px 0 0 0 !important; flex-shrink: 0 !important; }
+.aviana-wi-batch-info { min-width: 0; flex: 1; }
+.aviana-wi-batch-title { font-size: 13px; font-weight: 600; line-height: 1.35; word-break: break-word; }
+.aviana-wi-batch-sub { font-size: 11.5px; opacity: 0.72; margin-top: 2px; word-break: break-word; }
 
 /* 扩展面板内部 */
 #aviana-ext-drawer .aviana-ext-item {
