@@ -14,6 +14,32 @@ import {
 let personaLayoutSig = '';
 let personaOrigSeq = 0;
 let savedNativePersonaPageSize = null;
+let personasMod = null;
+let personasLoadStarted = false;
+
+function ensurePersonasMod(onReady = null) {
+  if (personasMod) {
+    onReady?.();
+    return;
+  }
+  if (personasLoadStarted) return;
+  personasLoadStarted = true;
+  (async () => {
+    const candidates = [
+      new URL('../../../personas.js', import.meta.url).href,
+      new URL('/scripts/personas.js', location.origin).href,
+    ];
+    for (const url of candidates) {
+      try {
+        personasMod = await import(url);
+        if (personasMod) {
+          onReady?.();
+          return;
+        }
+      } catch (_) {}
+    }
+  })();
+}
 
 export function resetPersonaSig() {
   personaLayoutSig = '';
@@ -79,18 +105,16 @@ function syncNativePersonaPager(list, takeOver) {
   }
 }
 
-function getPersonaGroups(cardEl, ctx, customMap) {
-  const avatarId = cardEl.getAttribute('data-avatar-id') || cardEl.querySelector('.ch_name')?.textContent?.trim() || '';
+function resolveGroupsForAvatar(avatarId, displayName, ctx, customMap) {
   const customLabel = (customMap[avatarId] || '').trim();
   if (customLabel) {
-    return { avatarId, customLabel, groups: [{ key: `c:${customLabel}`, label: customLabel }] };
+    return [{ key: `c:${customLabel}`, label: customLabel }];
   }
 
-  const displayName = cardEl.querySelector('.ch_name')?.textContent?.trim() || '';
-  const prefixMatch = displayName.match(/^[【\[]([^\]】]{1,16})[】\]]/);
+  const prefixMatch = String(displayName || '').match(/^[【\[]([^\]】]{1,16})[】\]]/);
   if (prefixMatch) {
     const pLabel = prefixMatch[1].trim();
-    return { avatarId, customLabel: '', groups: [{ key: `c:${pLabel}`, label: pLabel }] };
+    return [{ key: `c:${pLabel}`, label: pLabel }];
   }
 
   const descObj = ctx?.powerUserSettings?.persona_descriptions?.[avatarId];
@@ -111,14 +135,18 @@ function getPersonaGroups(cardEl, ctx, customMap) {
   });
 
   if (seen.size > 0) {
-    return {
-      avatarId,
-      customLabel: '',
-      groups: Array.from(seen.entries()).map(([key, label]) => ({ key, label })),
-    };
+    return Array.from(seen.entries()).map(([key, label]) => ({ key, label }));
   }
 
-  return { avatarId, customLabel: '', groups: [{ key: 'unbound', label: '无绑定' }] };
+  return [{ key: 'unbound', label: '无绑定' }];
+}
+
+function getPersonaGroups(cardEl, ctx, customMap) {
+  const avatarId = cardEl.getAttribute('data-avatar-id') || cardEl.querySelector('.ch_name')?.textContent?.trim() || '';
+  const displayName = cardEl.querySelector('.ch_name')?.textContent?.trim() || '';
+  const customLabel = (customMap[avatarId] || '').trim();
+  const groups = resolveGroupsForAvatar(avatarId, displayName, ctx, customMap);
+  return { avatarId, customLabel, groups };
 }
 
 function attachPersonaTagPill(cardEl, avatarId, customLabel, onRefresh) {
@@ -160,7 +188,12 @@ export function processPersonaList(enabled, onRefresh) {
 
   if (list.dataset.avianaClickHooked !== '1') {
     list.dataset.avianaClickHooked = '1';
-    list.addEventListener('click', () => setTimeout(onRefresh, 100));
+    list.addEventListener('click', () => {
+      setTimeout(() => {
+        syncQuickPersonaBtn();
+        onRefresh();
+      }, 100);
+    });
   }
 
   const realCards = Array.from(list.querySelectorAll(':scope > .avatar-container')).filter(
@@ -215,7 +248,7 @@ export function processPersonaList(enabled, onRefresh) {
   syncNativePersonaPager(list, state.mode === 'auto');
 
   const ctx = getContextSafe();
-  const currentUserAvatar = ctx?.userAvatar || window.user_avatar || '';
+  const currentUserAvatar = personasMod?.user_avatar || ctx?.userAvatar || window.user_avatar || '';
   const currentOpenCharKey = (() => {
     if (!ctx) return '';
     if (ctx.groupId) return `g:${ctx.groupId}`;
@@ -558,4 +591,304 @@ export function processPersonaList(enabled, onRefresh) {
 
   list.appendChild(frag);
   personaLayoutSig = sig;
+}
+
+// ==================== 输入框旁 QuickPersona 分组快捷切换 ====================
+let quickPersonaEnabled = false;
+
+function getCurrentPersonaAvatarId() {
+  const ctx = getContextSafe();
+  return (
+    personasMod?.user_avatar ||
+    ctx?.userAvatar ||
+    window.user_avatar ||
+    document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') ||
+    ''
+  );
+}
+
+function getPersonaThumbUrl(avatarId) {
+  if (!avatarId) return '/img/user-default.png';
+  try {
+    if (typeof personasMod?.getUserAvatar === 'function') {
+      return personasMod.getUserAvatar(avatarId);
+    }
+  } catch (_) {}
+  return `/thumbnail?type=persona&file=${encodeURIComponent(avatarId)}`;
+}
+
+async function switchPersonaTo(avatarId, displayName) {
+  try {
+    if (typeof personasMod?.setUserAvatar === 'function') {
+      await personasMod.setUserAvatar(avatarId);
+    } else {
+      const escaped = avatarId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const card = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${escaped}"]`);
+      if (card) card.click();
+    }
+    window.toastr?.success?.(`已切换 User：${displayName || avatarId}`);
+  } catch (err) {
+    console.error('[AvianaQuickPersona] 切换人设失败:', err);
+  }
+  setTimeout(syncQuickPersonaBtn, 120);
+}
+
+export function syncQuickPersonaBtn() {
+  if (!quickPersonaEnabled) return;
+  const btn = document.getElementById('aviana-qp-btn');
+  if (!btn) return;
+  const curId = getCurrentPersonaAvatarId();
+  const ctx = getContextSafe();
+  const curName = ctx?.powerUserSettings?.personas?.[curId] || ctx?.name1 || '切换 User';
+  const img = btn.querySelector('img');
+  const url = getPersonaThumbUrl(curId);
+  if (img && img.getAttribute('src') !== url) img.setAttribute('src', url);
+  btn.title = `当前 User：${curName}（点击分组切换）`;
+}
+
+function openQuickPersonaDialog() {
+  document.getElementById('aviana-qp-dialog')?.remove();
+
+  const ctx = getContextSafe();
+  const personasMap = ctx?.powerUserSettings?.personas || {};
+  const state = loadPersonaState();
+  const curAvatarId = getCurrentPersonaAvatarId();
+  const currentOpenCharKey = (() => {
+    if (!ctx) return '';
+    if (ctx.groupId) return `g:${ctx.groupId}`;
+    const av = ctx.characters?.[ctx.characterId]?.avatar;
+    return av ? `ch:${av}` : '';
+  })();
+
+  // 收集全部人设（优先 powerUserSettings.personas，同时兜底扫描 DOM）
+  const allEntries = new Map();
+  Object.entries(personasMap).forEach(([id, name]) => {
+    if (id) allEntries.set(id, String(name || normalizeName(id)));
+  });
+  document.querySelectorAll('#user_avatar_block .avatar-container[data-avatar-id]').forEach((el) => {
+    const id = el.getAttribute('data-avatar-id');
+    if (id && !allEntries.has(id)) {
+      const nm = el.querySelector('.ch_name')?.textContent?.trim() || normalizeName(id);
+      allEntries.set(id, nm);
+    }
+  });
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'aviana-qp-dialog';
+  dialog.className = 'aviana-modal-dialog aviana-qp-dialog';
+
+  const closeDlg = () => {
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
+    dialog.remove();
+  };
+
+  const head = document.createElement('div');
+  head.className = 'aviana-qp-head';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'aviana-modal-title';
+  titleEl.style.marginBottom = '0';
+  titleEl.textContent = '👤 快捷切换 User 人设';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'aviana-btn';
+  closeBtn.textContent = '✕';
+  closeBtn.onclick = closeDlg;
+  head.appendChild(titleEl);
+  head.appendChild(closeBtn);
+  dialog.appendChild(head);
+
+  const ctrlRow = document.createElement('div');
+  ctrlRow.className = 'aviana-qp-ctrl';
+  const searchInp = document.createElement('input');
+  searchInp.type = 'text';
+  searchInp.className = 'aviana-modal-input aviana-qp-search';
+  searchInp.placeholder = '搜索人设名或角色分组…';
+
+  let onlyCurrent = state.onlyCurrent;
+  const onlyBtn = document.createElement('button');
+  onlyBtn.type = 'button';
+  onlyBtn.className = `aviana-btn ${onlyCurrent ? 'is-active' : ''}`;
+  onlyBtn.textContent = onlyCurrent ? '✓ 只看当前卡' : '只看当前卡';
+
+  ctrlRow.appendChild(searchInp);
+  ctrlRow.appendChild(onlyBtn);
+  dialog.appendChild(ctrlRow);
+
+  const body = document.createElement('div');
+  body.className = 'aviana-qp-body';
+  dialog.appendChild(body);
+
+  // 构建分组
+  const groupsMap = new Map();
+  allEntries.forEach((name, avatarId) => {
+    const grps = resolveGroupsForAvatar(avatarId, name, ctx, state.custom);
+    const isCur = Boolean(curAvatarId && avatarId === curAvatarId);
+    grps.forEach((g) => {
+      if (!groupsMap.has(g.key)) {
+        groupsMap.set(g.key, {
+          groupKey: g.key,
+          label: g.label,
+          letter: g.key === 'unbound' ? '无' : getInitialLetter(g.label),
+          hasCurrent: false,
+          isCurrentChar: g.key === currentOpenCharKey,
+          items: [],
+        });
+      }
+      const grp = groupsMap.get(g.key);
+      if (isCur) grp.hasCurrent = true;
+      grp.items.push({ avatarId, name, isCur });
+    });
+  });
+
+  const orderIdx = new Map(state.order.map((k, i) => [k, i]));
+  const groups = Array.from(groupsMap.values()).sort((a, b) => {
+    if (a.hasCurrent !== b.hasCurrent) return a.hasCurrent ? -1 : 1;
+    if (a.isCurrentChar !== b.isCurrentChar) return a.isCurrentChar ? -1 : 1;
+    if (a.groupKey === 'unbound') return 1;
+    if (b.groupKey === 'unbound') return -1;
+    const ia = orderIdx.has(a.groupKey) ? orderIdx.get(a.groupKey) : 99999;
+    const ib = orderIdx.has(b.groupKey) ? orderIdx.get(b.groupKey) : 99999;
+    if (ia !== ib) return ia - ib;
+    if (a.letter !== b.letter) {
+      if (a.letter === '#') return 1;
+      if (b.letter === '#') return -1;
+      return a.letter.localeCompare(b.letter);
+    }
+    return compareName(a.label, b.label);
+  });
+
+  const localCollapsed = {};
+  groups.forEach((g) => {
+    localCollapsed[g.groupKey] = !(g.hasCurrent || g.isCurrentChar);
+  });
+
+  const renderList = () => {
+    body.textContent = '';
+    const q = searchInp.value.trim().toLowerCase();
+    const isSearching = q.length > 0;
+    let shownGroups = 0;
+
+    groups.forEach((grp) => {
+      if (!isSearching && onlyCurrent && !(grp.hasCurrent || grp.isCurrentChar)) return;
+
+      const matchedItems = isSearching
+        ? grp.items.filter((it) => it.name.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q))
+        : grp.items;
+      if (matchedItems.length === 0) return;
+
+      shownGroups += 1;
+      const isCollapsed = isSearching ? false : Boolean(localCollapsed[grp.groupKey]);
+
+      const hdr = createFolderHeader({
+        headerClass: 'aviana-qp-header',
+        groupKey: grp.groupKey,
+        label: grp.label,
+        isCollapsed,
+        pillText: `${matchedItems.length} 个`,
+        hasCurrent: grp.hasCurrent,
+        onToggle: () => {
+          localCollapsed[grp.groupKey] = !isCollapsed;
+          renderList();
+        },
+      });
+      body.appendChild(hdr);
+
+      if (!isCollapsed) {
+        const grid = document.createElement('div');
+        grid.className = 'aviana-qp-grid';
+        matchedItems.forEach((it) => {
+          const card = document.createElement('div');
+          card.className = `aviana-qp-card ${it.isCur ? 'is-current' : ''}`;
+          const im = document.createElement('img');
+          im.src = getPersonaThumbUrl(it.avatarId);
+          im.loading = 'lazy';
+          const nm = document.createElement('span');
+          nm.textContent = it.name;
+          card.appendChild(im);
+          card.appendChild(nm);
+          card.onclick = async (e) => {
+            e.stopPropagation();
+            closeDlg();
+            await switchPersonaTo(it.avatarId, it.name);
+          };
+          grid.appendChild(card);
+        });
+        body.appendChild(grid);
+      }
+    });
+
+    if (shownGroups === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'aviana-empty-tip';
+      empty.textContent = onlyCurrent ? '当前角色暂无专属绑定 User，点上方“只看当前卡”可查看全部' : '没有匹配的人设';
+      body.appendChild(empty);
+    }
+  };
+
+  onlyBtn.onclick = () => {
+    onlyCurrent = !onlyCurrent;
+    onlyBtn.classList.toggle('is-active', onlyCurrent);
+    onlyBtn.textContent = onlyCurrent ? '✓ 只看当前卡' : '只看当前卡';
+    renderList();
+  };
+  searchInp.addEventListener('input', renderList);
+
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeDlg(); });
+  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
+  dialog.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDlg();
+    }
+  });
+
+  renderList();
+  document.body.appendChild(dialog);
+  if (typeof dialog.showModal === 'function') {
+    try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+export function processQuickPersona(enabled) {
+  quickPersonaEnabled = Boolean(enabled);
+  if (!quickPersonaEnabled) {
+    document.getElementById('aviana-qp-btn')?.remove();
+    document.getElementById('aviana-qp-dialog')?.remove();
+    return;
+  }
+
+  ensurePersonasMod(syncQuickPersonaBtn);
+
+  if (!document.getElementById('aviana-qp-btn')) {
+    const leftForm = document.getElementById('leftSendForm');
+    const sendForm = document.getElementById('send_form');
+    const targetParent = leftForm || sendForm;
+    if (!targetParent) return;
+
+    const btn = document.createElement('div');
+    btn.id = 'aviana-qp-btn';
+    btn.className = 'aviana-qp-btn interactable';
+    btn.tabIndex = 0;
+    const im = document.createElement('img');
+    im.alt = 'User';
+    btn.appendChild(im);
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openQuickPersonaDialog();
+    });
+
+    if (leftForm) {
+      leftForm.appendChild(btn);
+    } else {
+      const ta = document.getElementById('send_textarea');
+      if (ta && ta.parentElement === sendForm) sendForm.insertBefore(btn, ta);
+      else sendForm.prepend(btn);
+    }
+  }
+  syncQuickPersonaBtn();
 }
