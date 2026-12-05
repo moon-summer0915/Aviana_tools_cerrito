@@ -9,7 +9,12 @@ import {
 } from './utils.js';
 import { recordCurrentChatState, processChatHistory, resetChatSig } from './mod_chat.js';
 import { processCharacterList, resetCharSig } from './mod_chars.js';
-import { processPersonaList, resetPersonaSig } from './mod_persona.js';
+import {
+  processPersonaList,
+  resetPersonaSig,
+  processQuickPersona,
+  syncQuickPersonaBtn,
+} from './mod_persona.js';
 import { processWorldInfo } from './mod_worldinfo.js';
 import {
   processMaskTool,
@@ -163,6 +168,7 @@ async function mountExtensionPanel() {
   bindCb('aviana_cb_chat', 'enableChatHistory');
   bindCb('aviana_cb_char', 'enableCharGrouping');
   bindCb('aviana_cb_persona', 'enablePersonaGrouping');
+  bindCb('aviana_cb_quick_persona', 'enableQuickPersona');
   bindCb('aviana_cb_regex', 'enableRegexCollapse');
   bindCb('aviana_cb_wi', 'enableWorldInfoFold');
 
@@ -286,6 +292,7 @@ async function refreshAll() {
   processChatHistory(s.enableChatHistory, refreshAll);
   processCharacterList(s.enableCharGrouping, refreshAll);
   processPersonaList(s.enablePersonaGrouping, refreshAll);
+  processQuickPersona(s.enableQuickPersona);
   processRegexPanel(s.enableRegexCollapse);
   processMaskTool(s.enableMaskTool);
   processAvatarTuner(s.enableAvatarTuner);
@@ -327,7 +334,10 @@ async function refreshAll() {
   });
 
   document.getElementById('themes')?.addEventListener('change', () => {
-    setTimeout(onAvatarThemeChanged, 80);
+    setTimeout(() => {
+      onAvatarThemeChanged();
+      syncQuickPersonaBtn();
+    }, 80);
   });
 
   const ctx = getContextSafe();
@@ -337,6 +347,7 @@ async function refreshAll() {
         onMaskChatChanged();
         mountExtensionPanel();
         syncSplashCache();
+        syncQuickPersonaBtn();
         scheduleRefresh();
       });
     }
@@ -347,11 +358,17 @@ async function refreshAll() {
       ctx.eventSource.on(ctx.eventTypes.APP_READY, () => {
         mountExtensionPanel();
         syncSplashCache();
+        syncQuickPersonaBtn();
         scheduleRefresh();
       });
     }
     if (ctx.eventTypes.SETTINGS_UPDATED) {
-      ctx.eventSource.on(ctx.eventTypes.SETTINGS_UPDATED, () => setTimeout(onAvatarThemeChanged, 80));
+      ctx.eventSource.on(ctx.eventTypes.SETTINGS_UPDATED, () => {
+        setTimeout(() => {
+          onAvatarThemeChanged();
+          syncQuickPersonaBtn();
+        }, 80);
+      });
     }
     if (ctx.eventTypes.CHARACTER_MESSAGE_RENDERED) {
       ctx.eventSource.on(ctx.eventTypes.CHARACTER_MESSAGE_RENDERED, (mesId) => {
@@ -368,6 +385,7 @@ async function refreshAll() {
   setTimeout(() => {
     mountExtensionPanel();
     syncSplashCache();
+    syncQuickPersonaBtn();
     refreshAll();
   }, 1000);
 })();
