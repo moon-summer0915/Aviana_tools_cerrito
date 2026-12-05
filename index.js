@@ -251,36 +251,58 @@ async function mountExtensionPanel() {
   });
 }
 
+// 精准分模块调度：哪个区域变了只刷哪个模块，互不牵连
 const observedNodes = new WeakSet();
-const activeObservers = [];
+const observerMap = new Map();
+const pendingTasks = new Set();
 let rafPending = false;
 
-function scheduleRefresh() {
+const TASK_RUNNERS = {
+  chatHistory: (s) => processChatHistory(s.enableChatHistory, () => scheduleTasks(['chatHistory'])),
+  chars: (s) => processCharacterList(s.enableCharGrouping, () => scheduleTasks(['chars'])),
+  persona: (s) => processPersonaList(s.enablePersonaGrouping, () => scheduleTasks(['persona'])),
+  regex: (s) => processRegexPanel(s.enableRegexCollapse),
+  wi: async (s) => { await processWorldInfo(s.enableWorldInfoFold); },
+  avatar: (s) => processAvatarTuner(s.enableAvatarTuner),
+  quickPersona: (s) => processQuickPersona(s.enableQuickPersona),
+  mask: (s) => processMaskTool(s.enableMaskTool),
+};
+
+function scheduleTasks(names) {
+  names.forEach((n) => pendingTasks.add(n));
   if (rafPending) return;
   rafPending = true;
-  requestAnimationFrame(() => {
+  requestAnimationFrame(async () => {
     rafPending = false;
-    refreshAll();
+    const tasks = Array.from(pendingTasks);
+    pendingTasks.clear();
+    const s = loadToolSettings();
+    applyNarrowSettings(s);
+    for (const name of tasks) {
+      const fn = TASK_RUNNERS[name];
+      if (fn) await fn(s);
+      observerMap.get(name)?.takeRecords();
+    }
   });
 }
 
-function attachDirectObserver(el, options = { childList: true }) {
+function attachScopedObserver(el, taskName, options = { childList: true }) {
   if (!el || observedNodes.has(el)) return;
   observedNodes.add(el);
-  const obs = new MutationObserver(() => scheduleRefresh());
+  const obs = new MutationObserver(() => scheduleTasks([taskName]));
   obs.observe(el, options);
-  activeObservers.push(obs);
+  observerMap.set(taskName, obs);
 }
 
 function bindTargetObservers() {
-  attachDirectObserver(document.getElementById('select_chat_div'));
-  attachDirectObserver(document.getElementById('rm_print_characters_block'));
-  attachDirectObserver(document.getElementById('user_avatar_block'));
-  attachDirectObserver(document.getElementById('world_popup_entries_list'));
-  attachDirectObserver(document.getElementById('chat'));
-  attachDirectObserver(document.getElementById('avatar_load_preview'), { attributes: true, attributeFilter: ['src'] });
+  attachScopedObserver(document.getElementById('select_chat_div'), 'chatHistory');
+  attachScopedObserver(document.getElementById('rm_print_characters_block'), 'chars');
+  attachScopedObserver(document.getElementById('user_avatar_block'), 'persona');
+  attachScopedObserver(document.getElementById('world_popup_entries_list'), 'wi');
+  attachScopedObserver(document.getElementById('chat'), 'avatar');
+  attachScopedObserver(document.getElementById('avatar_load_preview'), 'avatar', { attributes: true, attributeFilter: ['src'] });
   ['saved_regex_scripts', 'saved_preset_scripts', 'saved_scoped_scripts'].forEach((id) => {
-    attachDirectObserver(document.getElementById(id));
+    attachScopedObserver(document.getElementById(id), 'regex');
   });
 }
 
@@ -289,15 +311,15 @@ async function refreshAll() {
   applyNarrowSettings(s);
   recordCurrentChatState();
   bindTargetObservers();
-  processChatHistory(s.enableChatHistory, refreshAll);
-  processCharacterList(s.enableCharGrouping, refreshAll);
-  processPersonaList(s.enablePersonaGrouping, refreshAll);
+  processChatHistory(s.enableChatHistory, () => scheduleTasks(['chatHistory']));
+  processCharacterList(s.enableCharGrouping, () => scheduleTasks(['chars']));
+  processPersonaList(s.enablePersonaGrouping, () => scheduleTasks(['persona']));
   processQuickPersona(s.enableQuickPersona);
   processRegexPanel(s.enableRegexCollapse);
   processMaskTool(s.enableMaskTool);
   processAvatarTuner(s.enableAvatarTuner);
   await processWorldInfo(s.enableWorldInfoFold);
-  activeObservers.forEach((o) => o.takeRecords());
+  observerMap.forEach((o) => o.takeRecords());
 }
 
 (async function init() {
@@ -310,7 +332,8 @@ async function refreshAll() {
     for (const m of mutations) {
       for (const n of m.addedNodes) {
         if (n.nodeType === 1 && (n.tagName === 'DIALOG' || n.querySelector?.('#select_chat_div'))) {
-          scheduleRefresh();
+          bindTargetObservers();
+          scheduleTasks(['chatHistory']);
           return;
         }
       }
@@ -321,7 +344,8 @@ async function refreshAll() {
   document.getElementById('top-settings-holder')?.addEventListener('click', () => {
     setTimeout(() => {
       mountExtensionPanel();
-      refreshAll();
+      bindTargetObservers();
+      scheduleTasks(['chars', 'persona', 'regex', 'wi', 'mask', 'avatar']);
     }, 80);
   });
 
@@ -348,18 +372,22 @@ async function refreshAll() {
         mountExtensionPanel();
         syncSplashCache();
         syncQuickPersonaBtn();
-        scheduleRefresh();
+        bindTargetObservers();
+        scheduleTasks(['chatHistory', 'avatar', 'persona']);
       });
     }
     if (ctx.eventTypes.MESSAGE_SENT) {
-      ctx.eventSource.on(ctx.eventTypes.MESSAGE_SENT, () => scheduleRefresh());
+      ctx.eventSource.on(ctx.eventTypes.MESSAGE_SENT, () => {
+        recordCurrentChatState();
+        scheduleTasks(['avatar']);
+      });
     }
     if (ctx.eventTypes.APP_READY) {
       ctx.eventSource.on(ctx.eventTypes.APP_READY, () => {
         mountExtensionPanel();
         syncSplashCache();
         syncQuickPersonaBtn();
-        scheduleRefresh();
+        refreshAll();
       });
     }
     if (ctx.eventTypes.SETTINGS_UPDATED) {
