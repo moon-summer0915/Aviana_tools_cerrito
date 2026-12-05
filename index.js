@@ -20,6 +20,12 @@ import {
   syncMaskButtonsState,
 } from './mod_mask.js';
 import { syncSplashCache, openSplashConfiguratorModal } from './mod_splash.js';
+import {
+  processAvatarTuner,
+  openAvatarTunerPanel,
+  onAvatarThemeChanged,
+  onAvatarMagicMenuOpened,
+} from './mod_avatar.js';
 
 function isRegexRowEnabled(row) {
   const disableCb = row.querySelector('input.disable_regex');
@@ -177,6 +183,17 @@ async function mountExtensionPanel() {
   });
   syncMaskButtonsState();
 
+  const avtSubPanel = document.getElementById('aviana_avatar_subpanel');
+  if (avtSubPanel) avtSubPanel.classList.toggle('is-hidden', !settings.enableAvatarTuner);
+  document.getElementById('aviana_btn_open_avatar')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openAvatarTunerPanel('', '', 'chat');
+  });
+  bindCb('aviana_cb_avatar', 'enableAvatarTuner', (checked) => {
+    avtSubPanel?.classList.toggle('is-hidden', !checked);
+  });
+
   const subPanel = document.getElementById('aviana_narrow_subpanel');
   const range = document.getElementById('aviana_narrow_range');
   const valBadge = document.getElementById('aviana_narrow_val');
@@ -241,21 +258,23 @@ function scheduleRefresh() {
   });
 }
 
-function attachDirectChildObserver(el) {
+function attachDirectObserver(el, options = { childList: true }) {
   if (!el || observedNodes.has(el)) return;
   observedNodes.add(el);
   const obs = new MutationObserver(() => scheduleRefresh());
-  obs.observe(el, { childList: true });
+  obs.observe(el, options);
   activeObservers.push(obs);
 }
 
 function bindTargetObservers() {
-  attachDirectChildObserver(document.getElementById('select_chat_div'));
-  attachDirectChildObserver(document.getElementById('rm_print_characters_block'));
-  attachDirectChildObserver(document.getElementById('user_avatar_block'));
-  attachDirectChildObserver(document.getElementById('world_popup_entries_list'));
+  attachDirectObserver(document.getElementById('select_chat_div'));
+  attachDirectObserver(document.getElementById('rm_print_characters_block'));
+  attachDirectObserver(document.getElementById('user_avatar_block'));
+  attachDirectObserver(document.getElementById('world_popup_entries_list'));
+  attachDirectObserver(document.getElementById('chat'));
+  attachDirectObserver(document.getElementById('avatar_load_preview'), { attributes: true, attributeFilter: ['src'] });
   ['saved_regex_scripts', 'saved_preset_scripts', 'saved_scoped_scripts'].forEach((id) => {
-    attachDirectChildObserver(document.getElementById(id));
+    attachDirectObserver(document.getElementById(id));
   });
 }
 
@@ -269,6 +288,7 @@ async function refreshAll() {
   processPersonaList(s.enablePersonaGrouping, refreshAll);
   processRegexPanel(s.enableRegexCollapse);
   processMaskTool(s.enableMaskTool);
+  processAvatarTuner(s.enableAvatarTuner);
   await processWorldInfo(s.enableWorldInfoFold);
   activeObservers.forEach((o) => o.takeRecords());
 }
@@ -300,8 +320,14 @@ async function refreshAll() {
 
   document.getElementById('extensionsMenuButton')?.addEventListener('click', () => {
     setTimeout(() => {
-      processMaskTool(loadToolSettings().enableMaskTool);
+      const s = loadToolSettings();
+      processMaskTool(s.enableMaskTool);
+      if (s.enableAvatarTuner) onAvatarMagicMenuOpened();
     }, 30);
+  });
+
+  document.getElementById('themes')?.addEventListener('change', () => {
+    setTimeout(onAvatarThemeChanged, 80);
   });
 
   const ctx = getContextSafe();
@@ -323,6 +349,9 @@ async function refreshAll() {
         syncSplashCache();
         scheduleRefresh();
       });
+    }
+    if (ctx.eventTypes.SETTINGS_UPDATED) {
+      ctx.eventSource.on(ctx.eventTypes.SETTINGS_UPDATED, () => setTimeout(onAvatarThemeChanged, 80));
     }
     if (ctx.eventTypes.CHARACTER_MESSAGE_RENDERED) {
       ctx.eventSource.on(ctx.eventTypes.CHARACTER_MESSAGE_RENDERED, (mesId) => {
