@@ -2,13 +2,39 @@ import { createFolderHeader } from './utils.js';
 
 const expandedGroups = new Set(['未分组']);
 let groupingEnabled = true;
+let wiModule = null;
+let lastDeletedBackup = null; // { bookName, dataJson }
+
+async function getWiModule() {
+  if (wiModule) return wiModule;
+  const candidates = [
+    new URL('../../../world-info.js', import.meta.url).href,
+    new URL('/scripts/world-info.js', location.origin).href,
+  ];
+  for (const url of candidates) {
+    try {
+      const m = await import(url);
+      if (m && typeof m.loadWorldInfo === 'function' && typeof m.saveWorldInfo === 'function') {
+        wiModule = m;
+        return m;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function getCurrentBookName() {
+  const selectEl = document.getElementById('world_editor_select');
+  if (!selectEl || selectEl.selectedIndex < 0) return '';
+  const opt = selectEl.options[selectEl.selectedIndex];
+  if (!opt || opt.disabled || !selectEl.value) return '';
+  return opt.textContent?.trim() || '';
+}
 
 async function getActiveUidTitleMap() {
   const map = new Map();
   try {
-    const selectEl = document.getElementById('world_editor_select');
-    const selectedOption = selectEl?.options?.[selectEl.selectedIndex];
-    const bookName = selectedOption?.textContent?.trim();
+    const bookName = getCurrentBookName();
     if (bookName && typeof window.getWorldbook === 'function') {
       const entries = await window.getWorldbook(bookName);
       for (const e of entries) {
@@ -17,6 +43,11 @@ async function getActiveUidTitleMap() {
     }
   } catch (_) {}
   return map;
+}
+
+function getPrefixFromTitle(title) {
+  const match = String(title || '').trim().match(/^[\[【]([^\]】]+)[\]】]/);
+  return match ? `[${match[1].trim()}]` : '未分组';
 }
 
 function extractGroupName(entryEl, uidTitleMap) {
@@ -29,8 +60,276 @@ function extractGroupName(entryEl, uidTitleMap) {
     const uid = entryEl.getAttribute('uid');
     if (uid && uidTitleMap.has(uid)) title = uidTitleMap.get(uid);
   }
-  const match = title.match(/^[\[【]([^\]】]+)[\]】]/);
-  return match ? `[${match[1].trim()}]` : '未分组';
+  return getPrefixFromTitle(title);
+}
+
+async function saveAndRefreshBook(wi, bookName, data) {
+  await wi.saveWorldInfo(bookName, data, true, { refreshEditor: true });
+  setTimeout(() => {
+    const sel = document.getElementById('world_editor_select');
+    if (sel) sel.dispatchEvent(new Event('change', { bubbles: true }));
+    processWorldInfo(true);
+  }, 120);
+}
+
+async function openBatchManagerDialog() {
+  const bookName = getCurrentBookName();
+  if (!bookName) {
+    window.toastr?.warning?.('请先在世界书下拉框里选一本世界书！');
+    return;
+  }
+  const wi = await getWiModule();
+  if (!wi) {
+    window.toastr?.error?.('未获取到酒馆 world-info 模块，请刷新页面后重试');
+    return;
+  }
+  const data = await wi.loadWorldInfo(bookName);
+  if (!data || !data.entries || typeof data.entries !== 'object') {
+    window.toastr?.warning?.('当前世界书没有条目或读取失败');
+    return;
+  }
+
+  document.getElementById('aviana-wi-batch-dialog')?.remove();
+
+  const entriesArr = Object.entries(data.entries)
+    .map(([uid, entry]) => ({
+      uid: String(uid),
+      numUid: parseInt(uid, 10) || 0,
+      title: String(entry?.comment || '').trim() || `(无标题 #${uid})`,
+      prefix: getPrefixFromTitle(entry?.comment || ''),
+      content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
+      disabled: Boolean(entry?.disable),
+    }))
+    .sort((a, b) => a.numUid - b.numUid); // 按 UID 从旧到新排列
+
+  const selectedUids = new Set();
+  let filterPrefix = '__ALL__';
+  let searchText = '';
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'aviana-wi-batch-dialog';
+  dialog.className = 'aviana-modal-dialog aviana-wi-batch-dialog';
+
+  const closeDlg = () => {
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
+    dialog.remove();
+  };
+
+  // 头部
+  const head = docEl('div', 'aviana-qp-head');
+  const titleEl = docEl('div', 'aviana-modal-title', `🗑️ 批量管理：${bookName}`);
+  titleEl.style.marginBottom = '0';
+  titleEl.style.fontSize = '14px';
+  const closeBtn = docEl('button', 'aviana-btn', '✕');
+  closeBtn.type = 'button';
+  closeBtn.onclick = closeDlg;
+  head.append(titleEl, closeBtn);
+  dialog.appendChild(head);
+
+  // 筛选行：搜索 + 前缀筛选
+  const filterRow = docEl('div', 'aviana-qp-ctrl');
+  const searchInp = document.createElement('input');
+  searchInp.type = 'text';
+  searchInp.className = 'aviana-modal-input aviana-qp-search';
+  searchInp.placeholder = '搜索标题或内容关键词…';
+
+  const prefixSel = document.createElement('select');
+  prefixSel.className = 'aviana-select';
+  prefixSel.style.maxWidth = '135px';
+  const prefixes = Array.from(new Set(entriesArr.map((e) => e.prefix)));
+  [{ v: '__ALL__', t: `全部分类 (${entriesArr.length})` }].concat(
+    prefixes.map((p) => ({ v: p, t: `${p} (${entriesArr.filter((e) => e.prefix === p).length})` }))
+  ).forEach((o) => {
+    const opt = document.createElement('option');
+    opt.value = o.v;
+    opt.textContent = o.t;
+    prefixSel.appendChild(opt);
+  });
+  filterRow.append(searchInp, prefixSel);
+  dialog.appendChild(filterRow);
+
+  // 快捷勾选行
+  const quickRow = docEl('div', 'aviana-toolbar-group');
+  const selectAllBtn = docEl('button', 'aviana-btn aviana-btn-mini', '全选当前');
+  const clearSelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '取消全选');
+  const selDisabledBtn = docEl('button', 'aviana-btn aviana-btn-mini', '勾选已禁用');
+  const keepRecentBtn = docEl('button', 'aviana-btn aviana-btn-mini', '留新勾旧');
+  keepRecentBtn.title = '保留当前筛选列表最后 N 条新条目，自动勾选前面的旧条目';
+  const undoDelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '↩️ 恢复上次删除');
+  undoDelBtn.style.display = lastDeletedBackup && lastDeletedBackup.bookName === bookName ? 'inline-flex' : 'none';
+
+  quickRow.append(selectAllBtn, clearSelBtn, selDisabledBtn, keepRecentBtn, undoDelBtn);
+  dialog.appendChild(quickRow);
+
+  // 条目列表
+  const listWrap = docEl('div', 'aviana-wi-batch-list');
+  dialog.appendChild(listWrap);
+
+  // 底部操作行
+  const foot = docEl('div', 'aviana-modal-actions');
+  const statSpan = docEl('span', 'aviana-page-info', '');
+  const actBtns = docEl('div', 'aviana-modal-actions-group');
+  const disableBtn = docEl('button', 'aviana-btn', '批量关灯');
+  const delBtn = docEl('button', 'aviana-btn aviana-btn-danger', '删除选中 (0)');
+  actBtns.append(disableBtn, delBtn);
+  foot.append(statSpan, actBtns);
+  dialog.appendChild(foot);
+
+  function getFiltered() {
+    const q = searchText.trim().toLowerCase();
+    return entriesArr.filter((it) => {
+      if (filterPrefix !== '__ALL__' && it.prefix !== filterPrefix) return false;
+      if (q && !it.title.toLowerCase().includes(q) && !it.content.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function syncCounts() {
+    const filtered = getFiltered();
+    statSpan.textContent = `显示 ${filtered.length} 条 · 已勾 ${selectedUids.size} 条`;
+    delBtn.textContent = `删除选中 (${selectedUids.size})`;
+    delBtn.disabled = selectedUids.size === 0;
+    disableBtn.disabled = selectedUids.size === 0;
+  }
+
+  function renderList() {
+    listWrap.textContent = '';
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      listWrap.appendChild(docEl('div', 'aviana-empty-tip', '没有符合条件的条目'));
+      syncCounts();
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach((it) => {
+      const row = docEl('label', 'aviana-wi-batch-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selectedUids.has(it.uid);
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedUids.add(it.uid);
+        else selectedUids.delete(it.uid);
+        row.classList.toggle('is-selected', cb.checked);
+        syncCounts();
+      });
+      if (cb.checked) row.classList.add('is-selected');
+
+      const info = docEl('div', 'aviana-wi-batch-info');
+      const top = docEl('div', 'aviana-wi-batch-title');
+      top.textContent = `${it.disabled ? '⚫' : '🟢'} #${it.uid} ${it.title}`;
+      const sub = docEl('div', 'aviana-wi-batch-sub');
+      sub.textContent = it.content ? `${it.content.slice(0, 42)}${it.content.length > 42 ? '…' : ''} (${it.content.length}字)` : '(空内容)';
+      info.append(top, sub);
+
+      row.append(cb, info);
+      frag.appendChild(row);
+    });
+    listWrap.appendChild(frag);
+    syncCounts();
+  }
+
+  searchInp.addEventListener('input', () => { searchText = searchInp.value; renderList(); });
+  prefixSel.addEventListener('change', () => { filterPrefix = prefixSel.value; renderList(); });
+
+  selectAllBtn.onclick = () => {
+    getFiltered().forEach((it) => selectedUids.add(it.uid));
+    renderList();
+  };
+  clearSelBtn.onclick = () => {
+    selectedUids.clear();
+    renderList();
+  };
+  selDisabledBtn.onclick = () => {
+    getFiltered().forEach((it) => { if (it.disabled) selectedUids.add(it.uid); });
+    renderList();
+  };
+  keepRecentBtn.onclick = () => {
+    const filtered = getFiltered();
+    if (filtered.length <= 1) {
+      window.toastr?.info?.('当前筛选结果不足 2 条');
+      return;
+    }
+    const raw = window.prompt(`当前共有 ${filtered.length} 条（按旧→新排序），要保留末尾最新的几条？`, '5');
+    if (raw === null) return;
+    const keepN = Math.max(0, parseInt(raw, 10) || 0);
+    const cutoff = Math.max(0, filtered.length - keepN);
+    filtered.forEach((it, idx) => {
+      if (idx < cutoff) selectedUids.add(it.uid);
+      else selectedUids.delete(it.uid);
+    });
+    renderList();
+  };
+
+  disableBtn.onclick = async () => {
+    if (selectedUids.size === 0) return;
+    const latestData = await wi.loadWorldInfo(bookName);
+    if (!latestData?.entries) return;
+    let changed = 0;
+    selectedUids.forEach((uid) => {
+      if (latestData.entries[uid]) {
+        latestData.entries[uid].disable = true;
+        changed++;
+      }
+    });
+    await saveAndRefreshBook(wi, bookName, latestData);
+    window.toastr?.success?.(`已关闭(禁用) ${changed} 条条目`);
+    closeDlg();
+  };
+
+  delBtn.onclick = async () => {
+    if (selectedUids.size === 0) return;
+    const cnt = selectedUids.size;
+    if (!window.confirm(`确定从「${bookName}」删除这 ${cnt} 条条目吗？\n（删除前会自动暂存一份备份，支持撤销恢复）`)) return;
+    const latestData = await wi.loadWorldInfo(bookName);
+    if (!latestData?.entries) return;
+    lastDeletedBackup = { bookName, dataJson: JSON.stringify(latestData) };
+    let removed = 0;
+    selectedUids.forEach((uid) => {
+      if (uid in latestData.entries) {
+        delete latestData.entries[uid];
+        removed++;
+      }
+    });
+    await saveAndRefreshBook(wi, bookName, latestData);
+    window.toastr?.success?.(`已删除 ${removed} 条条目（如误删可点“批量清理 -> 恢复上次删除”）`);
+    closeDlg();
+  };
+
+  undoDelBtn.onclick = async () => {
+    if (!lastDeletedBackup || lastDeletedBackup.bookName !== bookName) return;
+    if (!window.confirm(`确定恢复「${bookName}」删除前的全部条目吗？`)) return;
+    const backupData = JSON.parse(lastDeletedBackup.dataJson);
+    lastDeletedBackup = null;
+    await saveAndRefreshBook(wi, bookName, backupData);
+    window.toastr?.success?.('已恢复删除前的世界书条目！');
+    closeDlg();
+  };
+
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeDlg(); });
+  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
+  dialog.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDlg();
+    }
+  });
+
+  renderList();
+  document.body.appendChild(dialog);
+  if (typeof dialog.showModal === 'function') {
+    try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+function docEl(tag, cls = '', text = '') {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text) el.textContent = text;
+  return el;
 }
 
 function renderToolbar(toolbar, allGroupNames, onRerender) {
@@ -49,7 +348,20 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
     groupingEnabled = !groupingEnabled;
     onRerender();
   });
+
+  const batchBtn = document.createElement('button');
+  batchBtn.type = 'button';
+  batchBtn.className = 'aviana-btn';
+  batchBtn.textContent = '🗑️ 批量清理';
+  batchBtn.title = '批量删除或关闭世界书条目（适合清理旧总结）';
+  batchBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBatchManagerDialog();
+  });
+
   left.appendChild(toggleBtn);
+  left.appendChild(batchBtn);
   toolbar.appendChild(left);
 
   if (groupingEnabled && allGroupNames.length > 0) {
@@ -101,7 +413,6 @@ export async function processWorldInfo(enabled) {
     return;
   }
 
-  // 挂接搜索框和条目标题修改监听
   const searchInput = document.getElementById('world_info_search');
   if (searchInput && searchInput.dataset.avianaWiSearch !== '1') {
     searchInput.dataset.avianaWiSearch = '1';
