@@ -3,7 +3,9 @@ import { createFolderHeader } from './utils.js';
 const expandedGroups = new Set(['未分组']);
 let groupingEnabled = true;
 let wiModule = null;
-let lastDeletedBackup = null; // { bookName, dataJson }
+let lastDeletedBackup = null;
+let lastWiSig = '';
+let wiRunning = false;
 
 async function getWiModule() {
   if (wiModule) return wiModule;
@@ -56,7 +58,7 @@ function extractGroupName(entryEl, uidTitleMap) {
   if (commentInput && typeof commentInput.value === 'string') {
     title = commentInput.value.trim();
   }
-  if (!title) {
+  if (!title && uidTitleMap) {
     const uid = entryEl.getAttribute('uid');
     if (uid && uidTitleMap.has(uid)) title = uidTitleMap.get(uid);
   }
@@ -64,12 +66,21 @@ function extractGroupName(entryEl, uidTitleMap) {
 }
 
 async function saveAndRefreshBook(wi, bookName, data) {
+  lastWiSig = '';
   await wi.saveWorldInfo(bookName, data, true, { refreshEditor: true });
   setTimeout(() => {
     const sel = document.getElementById('world_editor_select');
     if (sel) sel.dispatchEvent(new Event('change', { bubbles: true }));
+    lastWiSig = '';
     processWorldInfo(true);
-  }, 120);
+  }, 150);
+}
+
+function docEl(tag, cls = '', text = '') {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text) el.textContent = text;
+  return el;
 }
 
 async function openBatchManagerDialog() {
@@ -100,7 +111,7 @@ async function openBatchManagerDialog() {
       content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
       disabled: Boolean(entry?.disable),
     }))
-    .sort((a, b) => a.numUid - b.numUid); // 按 UID 从旧到新排列
+    .sort((a, b) => a.numUid - b.numUid);
 
   const selectedUids = new Set();
   let filterPrefix = '__ALL__';
@@ -115,7 +126,6 @@ async function openBatchManagerDialog() {
     dialog.remove();
   };
 
-  // 头部
   const head = docEl('div', 'aviana-qp-head');
   const titleEl = docEl('div', 'aviana-modal-title', `🗑️ 批量管理：${bookName}`);
   titleEl.style.marginBottom = '0';
@@ -126,7 +136,6 @@ async function openBatchManagerDialog() {
   head.append(titleEl, closeBtn);
   dialog.appendChild(head);
 
-  // 筛选行：搜索 + 前缀筛选
   const filterRow = docEl('div', 'aviana-qp-ctrl');
   const searchInp = document.createElement('input');
   searchInp.type = 'text';
@@ -148,7 +157,6 @@ async function openBatchManagerDialog() {
   filterRow.append(searchInp, prefixSel);
   dialog.appendChild(filterRow);
 
-  // 快捷勾选行
   const quickRow = docEl('div', 'aviana-toolbar-group');
   const selectAllBtn = docEl('button', 'aviana-btn aviana-btn-mini', '全选当前');
   const clearSelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '取消全选');
@@ -161,11 +169,9 @@ async function openBatchManagerDialog() {
   quickRow.append(selectAllBtn, clearSelBtn, selDisabledBtn, keepRecentBtn, undoDelBtn);
   dialog.appendChild(quickRow);
 
-  // 条目列表
   const listWrap = docEl('div', 'aviana-wi-batch-list');
   dialog.appendChild(listWrap);
 
-  // 底部操作行
   const foot = docEl('div', 'aviana-modal-actions');
   const statSpan = docEl('span', 'aviana-page-info', '');
   const actBtns = docEl('div', 'aviana-modal-actions-group');
@@ -232,18 +238,9 @@ async function openBatchManagerDialog() {
   searchInp.addEventListener('input', () => { searchText = searchInp.value; renderList(); });
   prefixSel.addEventListener('change', () => { filterPrefix = prefixSel.value; renderList(); });
 
-  selectAllBtn.onclick = () => {
-    getFiltered().forEach((it) => selectedUids.add(it.uid));
-    renderList();
-  };
-  clearSelBtn.onclick = () => {
-    selectedUids.clear();
-    renderList();
-  };
-  selDisabledBtn.onclick = () => {
-    getFiltered().forEach((it) => { if (it.disabled) selectedUids.add(it.uid); });
-    renderList();
-  };
+  selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(); };
+  clearSelBtn.onclick = () => { selectedUids.clear(); renderList(); };
+  selDisabledBtn.onclick = () => { getFiltered().forEach((it) => { if (it.disabled) selectedUids.add(it.uid); }); renderList(); };
   keepRecentBtn.onclick = () => {
     const filtered = getFiltered();
     if (filtered.length <= 1) {
@@ -267,10 +264,7 @@ async function openBatchManagerDialog() {
     if (!latestData?.entries) return;
     let changed = 0;
     selectedUids.forEach((uid) => {
-      if (latestData.entries[uid]) {
-        latestData.entries[uid].disable = true;
-        changed++;
-      }
+      if (latestData.entries[uid]) { latestData.entries[uid].disable = true; changed++; }
     });
     await saveAndRefreshBook(wi, bookName, latestData);
     window.toastr?.success?.(`已关闭(禁用) ${changed} 条条目`);
@@ -286,10 +280,7 @@ async function openBatchManagerDialog() {
     lastDeletedBackup = { bookName, dataJson: JSON.stringify(latestData) };
     let removed = 0;
     selectedUids.forEach((uid) => {
-      if (uid in latestData.entries) {
-        delete latestData.entries[uid];
-        removed++;
-      }
+      if (uid in latestData.entries) { delete latestData.entries[uid]; removed++; }
     });
     await saveAndRefreshBook(wi, bookName, latestData);
     window.toastr?.success?.(`已删除 ${removed} 条条目（如误删可点“批量清理 -> 恢复上次删除”）`);
@@ -325,14 +316,10 @@ async function openBatchManagerDialog() {
   }
 }
 
-function docEl(tag, cls = '', text = '') {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text) el.textContent = text;
-  return el;
-}
-
 function renderToolbar(toolbar, allGroupNames, onRerender) {
+  const sig = `${groupingEnabled}|${allGroupNames.join(',')}`;
+  if (toolbar.dataset.sig === sig) return;
+  toolbar.dataset.sig = sig;
   toolbar.textContent = '';
 
   const left = document.createElement('div');
@@ -346,6 +333,7 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
     e.preventDefault();
     e.stopPropagation();
     groupingEnabled = !groupingEnabled;
+    lastWiSig = '';
     onRerender();
   });
 
@@ -376,6 +364,7 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
       e.preventDefault();
       e.stopPropagation();
       allGroupNames.forEach((g) => expandedGroups.add(g));
+      lastWiSig = '';
       onRerender();
     });
 
@@ -387,6 +376,7 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
       e.preventDefault();
       e.stopPropagation();
       expandedGroups.clear();
+      lastWiSig = '';
       onRerender();
     });
 
@@ -398,11 +388,12 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
 
 export async function processWorldInfo(enabled) {
   const listEl = document.getElementById('world_popup_entries_list');
-  if (!listEl) return;
+  if (!listEl || wiRunning) return;
 
   const entries = Array.from(listEl.querySelectorAll(':scope > .world_entry'));
 
   if (!enabled) {
+    lastWiSig = '';
     document.getElementById('aviana-wi-toolbar')?.remove();
     listEl.querySelectorAll(':scope > .aviana-wi-header').forEach((el) => el.remove());
     listEl.classList.remove('aviana-wi-grouped');
@@ -416,85 +407,101 @@ export async function processWorldInfo(enabled) {
   const searchInput = document.getElementById('world_info_search');
   if (searchInput && searchInput.dataset.avianaWiSearch !== '1') {
     searchInput.dataset.avianaWiSearch = '1';
-    searchInput.addEventListener('input', () => processWorldInfo(true));
+    searchInput.addEventListener('input', () => { lastWiSig = ''; processWorldInfo(true); });
   }
   if (listEl.dataset.avianaWiChange !== '1') {
     listEl.dataset.avianaWiChange = '1';
     listEl.addEventListener('change', (e) => {
-      if (e.target?.name === 'comment') processWorldInfo(true);
+      if (e.target?.name === 'comment') { lastWiSig = ''; processWorldInfo(true); }
     });
-  }
-
-  let toolbar = document.getElementById('aviana-wi-toolbar');
-  if (!toolbar && listEl.parentNode) {
-    toolbar = document.createElement('div');
-    toolbar.id = 'aviana-wi-toolbar';
-    toolbar.className = 'aviana-toolbar';
-    listEl.parentNode.insertBefore(toolbar, listEl);
-  }
-
-  listEl.querySelectorAll(':scope > .aviana-wi-header').forEach((el) => el.remove());
-
-  if (!groupingEnabled || entries.length === 0) {
-    listEl.classList.remove('aviana-wi-grouped');
-    entries.forEach((el) => {
-      el.classList.remove('aviana-wi-hidden');
-      el.style.order = '';
-    });
-    if (toolbar) renderToolbar(toolbar, [], () => processWorldInfo(true));
-    return;
   }
 
   const isSearching = Boolean(searchInput && searchInput.value.trim() !== '');
-  listEl.classList.add('aviana-wi-grouped');
+  const sig =
+    `${groupingEnabled}|${isSearching}|${Array.from(expandedGroups).sort().join(',')}|` +
+    entries.map((el) => `${el.getAttribute('uid') || ''}:${el.querySelector('[name="comment"]')?.value || ''}`).join('|');
 
-  const uidTitleMap = await getActiveUidTitleMap();
-  const groupMap = new Map();
+  if (sig === lastWiSig) return;
 
-  for (const entryEl of entries) {
-    const groupName = extractGroupName(entryEl, uidTitleMap);
-    if (!groupMap.has(groupName)) groupMap.set(groupName, []);
-    groupMap.get(groupName).push(entryEl);
-  }
-
-  const groupNames = Array.from(groupMap.keys()).sort((a, b) => {
-    if (a === '[通用]') return -1;
-    if (b === '[通用]') return 1;
-    if (a === '未分组') return 1;
-    if (b === '未分组') return -1;
-    return 0;
-  });
-
-  if (toolbar) renderToolbar(toolbar, groupNames, () => processWorldInfo(true));
-
-  const frag = document.createDocumentFragment();
-  let orderIdx = 0;
-
-  for (const groupName of groupNames) {
-    const groupEntries = groupMap.get(groupName);
-    const isExpanded = isSearching || expandedGroups.has(groupName);
-
-    const header = createFolderHeader({
-      headerClass: 'aviana-wi-header',
-      groupKey: groupName,
-      label: groupName,
-      isCollapsed: !isExpanded,
-      pillText: `${groupEntries.length} 条`,
-      onToggle: () => {
-        if (expandedGroups.has(groupName)) expandedGroups.delete(groupName);
-        else expandedGroups.add(groupName);
-        processWorldInfo(true);
-      },
-    });
-    header.style.order = String(orderIdx++);
-    frag.appendChild(header);
-
-    const entryOrder = String(orderIdx++);
-    for (const el of groupEntries) {
-      el.style.order = entryOrder;
-      el.classList.toggle('aviana-wi-hidden', !isExpanded);
+  wiRunning = true;
+  try {
+    let toolbar = document.getElementById('aviana-wi-toolbar');
+    if (!toolbar && listEl.parentNode) {
+      toolbar = document.createElement('div');
+      toolbar.id = 'aviana-wi-toolbar';
+      toolbar.className = 'aviana-toolbar';
+      listEl.parentNode.insertBefore(toolbar, listEl);
     }
-  }
 
-  listEl.appendChild(frag);
+    listEl.querySelectorAll(':scope > .aviana-wi-header').forEach((el) => el.remove());
+
+    if (!groupingEnabled || entries.length === 0) {
+      listEl.classList.remove('aviana-wi-grouped');
+      entries.forEach((el) => {
+        el.classList.remove('aviana-wi-hidden');
+        el.style.order = '';
+      });
+      if (toolbar) renderToolbar(toolbar, [], () => processWorldInfo(true));
+      lastWiSig = sig;
+      return;
+    }
+
+    listEl.classList.add('aviana-wi-grouped');
+
+    // 只有存在缺少 comment 输入框值的条目时才异步查 getWorldbook，平时零开销
+    const needFallback = entries.some((el) => !el.querySelector('[name="comment"]')?.value?.trim());
+    const uidTitleMap = needFallback ? await getActiveUidTitleMap() : null;
+
+    const groupMap = new Map();
+    for (const entryEl of entries) {
+      const groupName = extractGroupName(entryEl, uidTitleMap);
+      if (!groupMap.has(groupName)) groupMap.set(groupName, []);
+      groupMap.get(groupName).push(entryEl);
+    }
+
+    const groupNames = Array.from(groupMap.keys()).sort((a, b) => {
+      if (a === '[通用]') return -1;
+      if (b === '[通用]') return 1;
+      if (a === '未分组') return 1;
+      if (b === '未分组') return -1;
+      return 0;
+    });
+
+    if (toolbar) renderToolbar(toolbar, groupNames, () => processWorldInfo(true));
+
+    const frag = document.createDocumentFragment();
+    let orderIdx = 0;
+
+    for (const groupName of groupNames) {
+      const groupEntries = groupMap.get(groupName);
+      const isExpanded = isSearching || expandedGroups.has(groupName);
+
+      const header = createFolderHeader({
+        headerClass: 'aviana-wi-header',
+        groupKey: groupName,
+        label: groupName,
+        isCollapsed: !isExpanded,
+        pillText: `${groupEntries.length} 条`,
+        onToggle: () => {
+          if (expandedGroups.has(groupName)) expandedGroups.delete(groupName);
+          else expandedGroups.add(groupName);
+          lastWiSig = '';
+          processWorldInfo(true);
+        },
+      });
+      header.style.order = String(orderIdx++);
+      frag.appendChild(header);
+
+      const entryOrder = String(orderIdx++);
+      for (const el of groupEntries) {
+        el.style.order = entryOrder;
+        el.classList.toggle('aviana-wi-hidden', !isExpanded);
+      }
+    }
+
+    listEl.appendChild(frag);
+    lastWiSig = sig;
+  } finally {
+    wiRunning = false;
+  }
 }
