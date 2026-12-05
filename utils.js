@@ -74,6 +74,7 @@ export function loadToolSettings() {
     enableChatHistory: s.enableChatHistory !== false,
     enableCharGrouping: s.enableCharGrouping !== false,
     enablePersonaGrouping: s.enablePersonaGrouping !== false,
+    enableQuickPersona: s.enableQuickPersona !== false,
     enableRegexCollapse: s.enableRegexCollapse !== false,
     enableWorldInfoFold: s.enableWorldInfoFold !== false,
     enableMaskTool: s.enableMaskTool !== false,
