@@ -9,6 +9,7 @@ export const KEYS = {
   MASK_RULES: 'aviana_mask_rules_v1',
   SPLASH_CONFIG: 'aviana_splash_config_v1',
   SPLASH_CHARS: 'aviana_splash_chars_cache_v1',
+  AVATAR_CROP: 'aviana_avatar_crop_test_v3',
 };
 
 const zhCollator = (() => {
@@ -76,6 +77,7 @@ export function loadToolSettings() {
     enableRegexCollapse: s.enableRegexCollapse !== false,
     enableWorldInfoFold: s.enableWorldInfoFold !== false,
     enableMaskTool: s.enableMaskTool !== false,
+    enableAvatarTuner: s.enableAvatarTuner !== false,
     enableNarrowLists: Boolean(s.enableNarrowLists),
     narrowWidth: Number.isFinite(w) && w >= 60 && w <= 100 ? Math.round(w) : 90,
     regexRowReverse: Boolean(s.regexRowReverse),
@@ -300,7 +302,7 @@ export function attachDragHandle({ handleEl, headerEl, headerClass, containerEl,
       clearMarks();
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
-      document.removeEventListener('pointercancel', onCancel);
+      document.removeEventListener('pointercancel', cleanup);
     };
 
     const onUp = (ev) => {
