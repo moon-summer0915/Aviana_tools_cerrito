@@ -16,6 +16,7 @@ import {
   syncQuickPersonaBtn,
 } from './mod_persona.js';
 import { processWorldInfo } from './mod_worldinfo.js';
+import { processPresetManager, resetPresetSig } from './mod_preset.js';
 import {
   processMaskTool,
   onMaskMessageRendered,
@@ -161,6 +162,7 @@ async function mountExtensionPanel() {
       resetChatSig();
       resetCharSig();
       resetPersonaSig();
+      resetPresetSig();
       refreshAll();
     });
   };
@@ -171,6 +173,7 @@ async function mountExtensionPanel() {
   bindCb('aviana_cb_quick_persona', 'enableQuickPersona');
   bindCb('aviana_cb_regex', 'enableRegexCollapse');
   bindCb('aviana_cb_wi', 'enableWorldInfoFold');
+  bindCb('aviana_cb_preset', 'enablePresetFold');
 
   const maskSubPanel = document.getElementById('aviana_mask_subpanel');
   if (maskSubPanel) maskSubPanel.classList.toggle('is-hidden', !settings.enableMaskTool);
@@ -263,6 +266,7 @@ const TASK_RUNNERS = {
   persona: (s) => processPersonaList(s.enablePersonaGrouping, () => scheduleTasks(['persona'])),
   regex: (s) => processRegexPanel(s.enableRegexCollapse),
   wi: async (s) => { await processWorldInfo(s.enableWorldInfoFold); },
+  preset: (s) => processPresetManager(s.enablePresetFold),
   avatar: (s) => processAvatarTuner(s.enableAvatarTuner),
   quickPersona: (s) => processQuickPersona(s.enableQuickPersona),
   mask: (s) => processMaskTool(s.enableMaskTool),
@@ -299,6 +303,7 @@ function bindTargetObservers() {
   attachScopedObserver(document.getElementById('rm_print_characters_block'), 'chars');
   attachScopedObserver(document.getElementById('user_avatar_block'), 'persona');
   attachScopedObserver(document.getElementById('world_popup_entries_list'), 'wi');
+  attachScopedObserver(document.getElementById('completion_prompt_manager_list'), 'preset');
   attachScopedObserver(document.getElementById('chat'), 'avatar');
   attachScopedObserver(document.getElementById('avatar_load_preview'), 'avatar', { attributes: true, attributeFilter: ['src'] });
   ['saved_regex_scripts', 'saved_preset_scripts', 'saved_scoped_scripts'].forEach((id) => {
@@ -316,6 +321,7 @@ async function refreshAll() {
   processPersonaList(s.enablePersonaGrouping, () => scheduleTasks(['persona']));
   processQuickPersona(s.enableQuickPersona);
   processRegexPanel(s.enableRegexCollapse);
+  processPresetManager(s.enablePresetFold);
   processMaskTool(s.enableMaskTool);
   processAvatarTuner(s.enableAvatarTuner);
   await processWorldInfo(s.enableWorldInfoFold);
@@ -345,7 +351,7 @@ async function refreshAll() {
     setTimeout(() => {
       mountExtensionPanel();
       bindTargetObservers();
-      scheduleTasks(['chars', 'persona', 'regex', 'wi', 'mask', 'avatar']);
+      scheduleTasks(['chars', 'persona', 'regex', 'wi', 'preset', 'mask', 'avatar']);
     }, 80);
   });
 
