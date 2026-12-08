@@ -4,6 +4,7 @@ const expandedGroups = new Set(['未分组']);
 let groupingEnabled = true;
 let wiModule = null;
 let lastDeletedBackup = null;
+let lastTagBackup = null;
 let lastWiSig = '';
 let wiRunning = false;
 
@@ -52,6 +53,22 @@ function getPrefixFromTitle(title) {
   return match ? `[${match[1].trim()}]` : '未分组';
 }
 
+// 剥掉标题开头的 [标签] 或 【标签】，保留真实标题内容
+function stripPrefixFromTitle(title) {
+  return String(title || '').trim().replace(/^[\[【][^\]】]+[\]】]\s*/, '').trim();
+}
+
+// 把用户输入的标签规范成干净的标签名（兼容用户多打了 [] 或 【】）
+function normalizeTagName(raw) {
+  return String(raw || '').trim().replace(/^[\[【]+|[\]】]+$/g, '').trim();
+}
+
+function buildTaggedTitle(oldTitle, cleanTagName) {
+  const rest = stripPrefixFromTitle(oldTitle);
+  if (!cleanTagName) return rest;
+  return rest ? `[${cleanTagName}] ${rest}` : `[${cleanTagName}]`;
+}
+
 function extractGroupName(entryEl, uidTitleMap) {
   let title = '';
   const commentInput = entryEl.querySelector('[name="comment"]');
@@ -83,6 +100,382 @@ function docEl(tag, cls = '', text = '') {
   return el;
 }
 
+/* ==================== 🏷️ 世界书批量打标 / 移动分组弹窗 ==================== */
+async function openBatchTagDialog() {
+  const bookName = getCurrentBookName();
+  if (!bookName) {
+    window.toastr?.warning?.('请先在世界书下拉框里选一本世界书！');
+    return;
+  }
+  const wi = await getWiModule();
+  if (!wi) {
+    window.toastr?.error?.('未获取到酒馆 world-info 模块，请刷新页面后重试');
+    return;
+  }
+  const data = await wi.loadWorldInfo(bookName);
+  if (!data || !data.entries || typeof data.entries !== 'object') {
+    window.toastr?.warning?.('当前世界书没有条目或读取失败');
+    return;
+  }
+
+  document.getElementById('aviana-wi-tag-dialog')?.remove();
+
+  const entriesArr = Object.entries(data.entries)
+    .map(([uid, entry]) => {
+      const rawComment = String(entry?.comment || '').trim();
+      return {
+        uid: String(uid),
+        numUid: parseInt(uid, 10) || 0,
+        rawComment,
+        title: rawComment || `(无标题 #${uid})`,
+        prefix: getPrefixFromTitle(rawComment),
+        content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
+        disabled: Boolean(entry?.disable),
+      };
+    })
+    .sort((a, b) => a.numUid - b.numUid);
+
+  const selectedUids = new Set();
+  let filterPrefix = '__ALL__';
+  let searchText = '';
+  let rangePicking = false;
+  let rangeStartUid = null;
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'aviana-wi-tag-dialog';
+  dialog.className = 'aviana-modal-dialog aviana-wi-batch-dialog';
+
+  const closeDlg = () => {
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
+    dialog.remove();
+  };
+
+  // 头部
+  const head = docEl('div', 'aviana-qp-head');
+  const titleEl = docEl('div', 'aviana-modal-title', `🏷️ 批量打标 / 移组：${bookName}`);
+  titleEl.style.marginBottom = '0';
+  titleEl.style.fontSize = '14px';
+  const closeBtn = docEl('button', 'aviana-btn', '✕');
+  closeBtn.type = 'button';
+  closeBtn.onclick = closeDlg;
+  head.append(titleEl, closeBtn);
+  dialog.appendChild(head);
+
+  // 搜索与分类筛选
+  const filterRow = docEl('div', 'aviana-qp-ctrl');
+  const searchInp = document.createElement('input');
+  searchInp.type = 'text';
+  searchInp.className = 'aviana-modal-input aviana-qp-search';
+  searchInp.placeholder = '搜索标题或内容关键词…';
+
+  const prefixSel = document.createElement('select');
+  prefixSel.className = 'aviana-select';
+  prefixSel.style.maxWidth = '135px';
+  const prefixes = Array.from(new Set(entriesArr.map((e) => e.prefix))).sort((a, b) => {
+    if (a === '未分组') return -1;
+    if (b === '未分组') return 1;
+    if (a === '[通用]') return -1;
+    if (b === '[通用]') return 1;
+    return a.localeCompare(b, 'zh-CN');
+  });
+
+  [{ v: '__ALL__', t: `全部分类 (${entriesArr.length})` }].concat(
+    prefixes.map((p) => ({ v: p, t: `${p} (${entriesArr.filter((e) => e.prefix === p).length})` }))
+  ).forEach((o) => {
+    const opt = document.createElement('option');
+    opt.value = o.v;
+    opt.textContent = o.t;
+    prefixSel.appendChild(opt);
+  });
+  filterRow.append(searchInp, prefixSel);
+  dialog.appendChild(filterRow);
+
+  // 快捷筛选与勾选工具栏
+  const quickRow = docEl('div', 'aviana-toolbar-group');
+  const onlyUngroupedBtn = docEl('button', 'aviana-btn aviana-btn-mini', '只看未分组');
+  const rangeBtn = docEl('button', 'aviana-btn aviana-btn-mini', '📌 区间连选');
+  const selectAllBtn = docEl('button', 'aviana-btn aviana-btn-mini', '全选当前');
+  const clearSelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '取消全选');
+  const undoTagBtn = docEl('button', 'aviana-btn aviana-btn-mini', '↩️ 撤销改标');
+  undoTagBtn.style.display = lastTagBackup && lastTagBackup.bookName === bookName ? 'inline-flex' : 'none';
+  [onlyUngroupedBtn, rangeBtn, selectAllBtn, clearSelBtn, undoTagBtn].forEach((b) => { b.type = 'button'; });
+  quickRow.append(onlyUngroupedBtn, rangeBtn, selectAllBtn, clearSelBtn, undoTagBtn);
+  dialog.appendChild(quickRow);
+
+  // 条目列表
+  const listWrap = docEl('div', 'aviana-wi-batch-list');
+  dialog.appendChild(listWrap);
+
+  // 目标标签输入与现有分组快选区
+  const tagPanel = docEl('div', 'aviana-wi-tag-panel');
+  const existingTags = prefixes.filter((p) => p !== '未分组');
+  const tagInput = document.createElement('input');
+  tagInput.type = 'text';
+  tagInput.className = 'aviana-modal-input aviana-wi-tag-input';
+  tagInput.placeholder = '点下方已有标签，或输入新标签（如：剧情、文风）';
+
+  if (existingTags.length > 0) {
+    const chipsWrap = docEl('div', 'aviana-wi-tag-chips');
+    existingTags.forEach((tag) => {
+      const clean = normalizeTagName(tag);
+      const chip = docEl('button', 'aviana-btn aviana-btn-mini aviana-wi-tag-chip', tag);
+      chip.type = 'button';
+      chip.dataset.tag = clean;
+      chip.onclick = () => {
+        tagInput.value = clean;
+        chipsWrap.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
+          c.classList.toggle('is-active', c === chip);
+        });
+      };
+      chipsWrap.appendChild(chip);
+    });
+    tagPanel.appendChild(chipsWrap);
+  }
+  tagPanel.appendChild(tagInput);
+  dialog.appendChild(tagPanel);
+
+  tagInput.addEventListener('input', () => {
+    const cur = normalizeTagName(tagInput.value);
+    tagPanel.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
+      c.classList.toggle('is-active', c.dataset.tag === cur);
+    });
+  });
+
+  // 底部统计与操作按钮
+  const foot = docEl('div', 'aviana-modal-actions');
+  const statSpan = docEl('span', 'aviana-page-info', '');
+  const actBtns = docEl('div', 'aviana-modal-actions-group');
+  const clearTagBtn = docEl('button', 'aviana-btn', '移出/清标签');
+  const applyTagBtn = docEl('button', 'aviana-btn is-active', '应用标签 (0)');
+  clearTagBtn.type = 'button';
+  applyTagBtn.type = 'button';
+  actBtns.append(clearTagBtn, applyTagBtn);
+  foot.append(statSpan, actBtns);
+  dialog.appendChild(foot);
+
+  function getFiltered() {
+    const q = searchText.trim().toLowerCase();
+    return entriesArr.filter((it) => {
+      if (filterPrefix !== '__ALL__' && it.prefix !== filterPrefix) return false;
+      if (q && !it.title.toLowerCase().includes(q) && !it.content.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function syncUiState() {
+    const filtered = getFiltered();
+    if (rangePicking) {
+      statSpan.textContent = rangeStartUid ? '📌 请点选区间【终点】条目' : '📌 请点选区间【起点】条目';
+      rangeBtn.classList.add('is-active');
+      rangeBtn.textContent = rangeStartUid ? '📌 请点终点' : '📌 请点起点';
+    } else {
+      statSpan.textContent = `显示 ${filtered.length} 条 · 已选 ${selectedUids.size} 条`;
+      rangeBtn.classList.remove('is-active');
+      rangeBtn.textContent = '📌 区间连选';
+    }
+    onlyUngroupedBtn.classList.toggle('is-active', filterPrefix === '未分组');
+    applyTagBtn.textContent = `应用标签 (${selectedUids.size})`;
+    applyTagBtn.disabled = selectedUids.size === 0;
+    clearTagBtn.disabled = selectedUids.size === 0;
+  }
+
+  function handleRangePick(uid) {
+    const filtered = getFiltered();
+    if (!rangeStartUid) {
+      rangeStartUid = uid;
+      renderList();
+      return;
+    }
+    const idx1 = filtered.findIndex((it) => it.uid === rangeStartUid);
+    const idx2 = filtered.findIndex((it) => it.uid === uid);
+    if (idx1 !== -1 && idx2 !== -1) {
+      const min = Math.min(idx1, idx2);
+      const max = Math.max(idx1, idx2);
+      for (let i = min; i <= max; i++) {
+        selectedUids.add(filtered[i].uid);
+      }
+      window.toastr?.info?.(`已连续勾选 ${max - min + 1} 条条目`);
+    }
+    rangePicking = false;
+    rangeStartUid = null;
+    renderList();
+  }
+
+  function renderList() {
+    listWrap.textContent = '';
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      listWrap.appendChild(docEl('div', 'aviana-empty-tip', '没有符合条件的条目'));
+      syncUiState();
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach((it) => {
+      const row = docEl('label', 'aviana-wi-batch-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selectedUids.has(it.uid);
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedUids.add(it.uid);
+        else selectedUids.delete(it.uid);
+        row.classList.toggle('is-selected', cb.checked);
+        syncUiState();
+      });
+      if (cb.checked) row.classList.add('is-selected');
+      if (rangePicking && rangeStartUid === it.uid) row.classList.add('is-range-start');
+
+      row.addEventListener('click', (e) => {
+        if (!rangePicking) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleRangePick(it.uid);
+      });
+
+      const info = docEl('div', 'aviana-wi-batch-info');
+      const top = docEl('div', 'aviana-wi-batch-title');
+      top.textContent = `${it.disabled ? '⚫' : '🟢'} #${it.uid} ${it.title}`;
+      const sub = docEl('div', 'aviana-wi-batch-sub');
+      sub.textContent = it.content ? `${it.content.slice(0, 42)}${it.content.length > 42 ? '…' : ''} (${it.content.length}字)` : '(空内容)';
+      info.append(top, sub);
+
+      row.append(cb, info);
+      frag.appendChild(row);
+    });
+    listWrap.appendChild(frag);
+    syncUiState();
+  }
+
+  searchInp.addEventListener('input', () => {
+    searchText = searchInp.value;
+    rangeStartUid = null;
+    renderList();
+  });
+  prefixSel.addEventListener('change', () => {
+    filterPrefix = prefixSel.value;
+    rangeStartUid = null;
+    renderList();
+  });
+
+  onlyUngroupedBtn.onclick = () => {
+    const hasUngrouped = prefixes.includes('未分组');
+    if (filterPrefix === '未分组') {
+      filterPrefix = '__ALL__';
+      prefixSel.value = '__ALL__';
+    } else if (hasUngrouped) {
+      filterPrefix = '未分组';
+      prefixSel.value = '未分组';
+    } else {
+      window.toastr?.info?.('当前世界书里已经没有“未分组”条目啦');
+      return;
+    }
+    rangeStartUid = null;
+    renderList();
+  };
+
+  rangeBtn.onclick = () => {
+    rangePicking = !rangePicking;
+    rangeStartUid = null;
+    renderList();
+  };
+
+  selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(); };
+  clearSelBtn.onclick = () => { selectedUids.clear(); renderList(); };
+
+  // 一键添加 / 移动标签
+  applyTagBtn.onclick = async () => {
+    if (selectedUids.size === 0) return;
+    const cleanTag = normalizeTagName(tagInput.value);
+    if (!cleanTag) {
+      window.toastr?.warning?.('请先点击一个已有标签，或输入新标签名称！');
+      tagInput.focus();
+      return;
+    }
+
+    const latestData = await wi.loadWorldInfo(bookName);
+    if (!latestData?.entries) return;
+    lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
+
+    let changed = 0;
+    selectedUids.forEach((uid) => {
+      const entry = latestData.entries[uid];
+      if (!entry) return;
+      const nextComment = buildTaggedTitle(entry.comment || '', cleanTag);
+      if (String(entry.comment || '').trim() !== nextComment) {
+        entry.comment = nextComment;
+        changed++;
+      }
+    });
+
+    if (changed === 0) {
+      window.toastr?.info?.(`选中的条目本来就已经在 [${cleanTag}] 分组中`);
+      return;
+    }
+
+    await saveAndRefreshBook(wi, bookName, latestData);
+    window.toastr?.success?.(`已将 ${changed} 条条目归入 [${cleanTag}]（默认折叠）`);
+    closeDlg();
+  };
+
+  // 清除标签（退回未分组）
+  clearTagBtn.onclick = async () => {
+    if (selectedUids.size === 0) return;
+    const latestData = await wi.loadWorldInfo(bookName);
+    if (!latestData?.entries) return;
+    lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
+
+    let changed = 0;
+    selectedUids.forEach((uid) => {
+      const entry = latestData.entries[uid];
+      if (!entry) return;
+      const stripped = stripPrefixFromTitle(entry.comment || '');
+      if (String(entry.comment || '').trim() !== stripped) {
+        entry.comment = stripped;
+        changed++;
+      }
+    });
+
+    if (changed === 0) {
+      window.toastr?.info?.('选中的条目本来就没有 [标签] 前缀');
+      return;
+    }
+
+    await saveAndRefreshBook(wi, bookName, latestData);
+    window.toastr?.success?.(`已清除 ${changed} 条条目的标签，移回“未分组”`);
+    closeDlg();
+  };
+
+  // 撤销上次改标
+  undoTagBtn.onclick = async () => {
+    if (!lastTagBackup || lastTagBackup.bookName !== bookName) return;
+    if (!window.confirm(`确定恢复「${bookName}」上次批量改标前的条目标题吗？`)) return;
+    const backupData = JSON.parse(lastTagBackup.dataJson);
+    lastTagBackup = null;
+    await saveAndRefreshBook(wi, bookName, backupData);
+    window.toastr?.success?.('已撤销上次批量改标！');
+    closeDlg();
+  };
+
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeDlg(); });
+  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
+  dialog.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDlg();
+    }
+  });
+
+  renderList();
+  document.body.appendChild(dialog);
+  if (typeof dialog.showModal === 'function') {
+    try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+/* ==================== 🗑️ 原有批量清理弹窗 ==================== */
 async function openBatchManagerDialog() {
   const bookName = getCurrentBookName();
   if (!bookName) {
@@ -337,6 +730,17 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
     onRerender();
   });
 
+  const tagBatchBtn = document.createElement('button');
+  tagBatchBtn.type = 'button';
+  tagBatchBtn.className = 'aviana-btn';
+  tagBatchBtn.textContent = '🏷️ 批量分组';
+  tagBatchBtn.title = '批量添加 [标签] 或移动条目到其他分组';
+  tagBatchBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBatchTagDialog();
+  });
+
   const batchBtn = document.createElement('button');
   batchBtn.type = 'button';
   batchBtn.className = 'aviana-btn';
@@ -349,6 +753,7 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
   });
 
   left.appendChild(toggleBtn);
+  left.appendChild(tagBatchBtn);
   left.appendChild(batchBtn);
   toolbar.appendChild(left);
 
@@ -448,7 +853,6 @@ export async function processWorldInfo(enabled) {
 
     listEl.classList.add('aviana-wi-grouped');
 
-    // 只有存在缺少 comment 输入框值的条目时才异步查 getWorldbook，平时零开销
     const needFallback = entries.some((el) => !el.querySelector('[name="comment"]')?.value?.trim());
     const uidTitleMap = needFallback ? await getActiveUidTitleMap() : null;
 
