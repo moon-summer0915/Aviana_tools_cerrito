@@ -34,14 +34,33 @@ function getCurrentBookName() {
   return opt.textContent?.trim() || '';
 }
 
-async function getActiveUidTitleMap() {
+async function getActiveUidMetaMap() {
   const map = new Map();
   try {
     const bookName = getCurrentBookName();
-    if (bookName && typeof window.getWorldbook === 'function') {
+    if (!bookName) return map;
+    if (typeof window.getWorldbook === 'function') {
       const entries = await window.getWorldbook(bookName);
       for (const e of entries) {
-        if (e && e.uid !== undefined) map.set(String(e.uid), e.name || '');
+        if (e && e.uid !== undefined) {
+          map.set(String(e.uid), {
+            title: e.name || '',
+            enabled: e.enabled !== undefined ? Boolean(e.enabled) : !e.disable,
+          });
+        }
+      }
+      return map;
+    }
+    const wi = await getWiModule();
+    if (wi) {
+      const data = await wi.loadWorldInfo(bookName);
+      if (data?.entries && typeof data.entries === 'object') {
+        for (const [uid, entry] of Object.entries(data.entries)) {
+          map.set(String(uid), {
+            title: String(entry?.comment || '').trim(),
+            enabled: !entry?.disable,
+          });
+        }
       }
     }
   } catch (_) {}
@@ -53,12 +72,10 @@ function getPrefixFromTitle(title) {
   return match ? `[${match[1].trim()}]` : '未分组';
 }
 
-// 剥掉标题开头的 [标签] 或 【标签】，保留真实标题内容
 function stripPrefixFromTitle(title) {
   return String(title || '').trim().replace(/^[\[【][^\]】]+[\]】]\s*/, '').trim();
 }
 
-// 把用户输入的标签规范成干净的标签名（兼容用户多打了 [] 或 【】）
 function normalizeTagName(raw) {
   return String(raw || '').trim().replace(/^[\[【]+|[\]】]+$/g, '').trim();
 }
@@ -69,17 +86,42 @@ function buildTaggedTitle(oldTitle, cleanTagName) {
   return rest ? `[${cleanTagName}] ${rest}` : `[${cleanTagName}]`;
 }
 
-function extractGroupName(entryEl, uidTitleMap) {
+function extractGroupName(entryEl, uidMetaMap) {
   let title = '';
   const commentInput = entryEl.querySelector('[name="comment"]');
   if (commentInput && typeof commentInput.value === 'string') {
     title = commentInput.value.trim();
   }
-  if (!title && uidTitleMap) {
+  if (!title && uidMetaMap) {
     const uid = entryEl.getAttribute('uid');
-    if (uid && uidTitleMap.has(uid)) title = uidTitleMap.get(uid);
+    if (uid && uidMetaMap.has(uid)) title = uidMetaMap.get(uid).title;
   }
   return getPrefixFromTitle(title);
+}
+
+// 检测世界书单条是否处于“已开启”状态
+function hasDomToggleControl(entryEl) {
+  return Boolean(entryEl.querySelector('.killSwitch, .fa-toggle-on, .fa-toggle-off, input[name="disable"]'));
+}
+
+function isWiEntryEnabled(entryEl, uidMetaMap = null) {
+  if (!entryEl) return false;
+  if (entryEl.classList.contains('disabled')) return false;
+  const ks = entryEl.querySelector('.killSwitch');
+  if (ks) {
+    if (ks.classList.contains('fa-toggle-off') || ks.classList.contains('disabled')) return false;
+    if (ks.classList.contains('fa-toggle-on')) return true;
+  }
+  if (entryEl.querySelector('.fa-toggle-off')) return false;
+  if (entryEl.querySelector('.fa-toggle-on')) return true;
+  const disCb = entryEl.querySelector('input[name="disable"]');
+  if (disCb) return !disCb.checked;
+
+  if (uidMetaMap) {
+    const uid = entryEl.getAttribute('uid');
+    if (uid && uidMetaMap.has(uid)) return Boolean(uidMetaMap.get(uid).enabled);
+  }
+  return true;
 }
 
 async function saveAndRefreshBook(wi, bookName, data) {
@@ -150,7 +192,6 @@ async function openBatchTagDialog() {
     dialog.remove();
   };
 
-  // 头部
   const head = docEl('div', 'aviana-qp-head');
   const titleEl = docEl('div', 'aviana-modal-title', `🏷️ 批量打标 / 移组：${bookName}`);
   titleEl.style.marginBottom = '0';
@@ -161,7 +202,6 @@ async function openBatchTagDialog() {
   head.append(titleEl, closeBtn);
   dialog.appendChild(head);
 
-  // 搜索与分类筛选
   const filterRow = docEl('div', 'aviana-qp-ctrl');
   const searchInp = document.createElement('input');
   searchInp.type = 'text';
@@ -190,7 +230,6 @@ async function openBatchTagDialog() {
   filterRow.append(searchInp, prefixSel);
   dialog.appendChild(filterRow);
 
-  // 快捷筛选与勾选工具栏
   const quickRow = docEl('div', 'aviana-toolbar-group');
   const onlyUngroupedBtn = docEl('button', 'aviana-btn aviana-btn-mini', '只看未分组');
   const rangeBtn = docEl('button', 'aviana-btn aviana-btn-mini', '📌 区间连选');
@@ -202,11 +241,9 @@ async function openBatchTagDialog() {
   quickRow.append(onlyUngroupedBtn, rangeBtn, selectAllBtn, clearSelBtn, undoTagBtn);
   dialog.appendChild(quickRow);
 
-  // 条目列表
   const listWrap = docEl('div', 'aviana-wi-batch-list');
   dialog.appendChild(listWrap);
 
-  // 目标标签输入与现有分组快选区
   const tagPanel = docEl('div', 'aviana-wi-tag-panel');
   const existingTags = prefixes.filter((p) => p !== '未分组');
   const tagInput = document.createElement('input');
@@ -241,7 +278,6 @@ async function openBatchTagDialog() {
     });
   });
 
-  // 底部统计与操作按钮
   const foot = docEl('div', 'aviana-modal-actions');
   const statSpan = docEl('span', 'aviana-page-info', '');
   const actBtns = docEl('div', 'aviana-modal-actions-group');
@@ -382,7 +418,6 @@ async function openBatchTagDialog() {
   selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(); };
   clearSelBtn.onclick = () => { selectedUids.clear(); renderList(); };
 
-  // 一键添加 / 移动标签
   applyTagBtn.onclick = async () => {
     if (selectedUids.size === 0) return;
     const cleanTag = normalizeTagName(tagInput.value);
@@ -417,7 +452,6 @@ async function openBatchTagDialog() {
     closeDlg();
   };
 
-  // 清除标签（退回未分组）
   clearTagBtn.onclick = async () => {
     if (selectedUids.size === 0) return;
     const latestData = await wi.loadWorldInfo(bookName);
@@ -445,7 +479,6 @@ async function openBatchTagDialog() {
     closeDlg();
   };
 
-  // 撤销上次改标
   undoTagBtn.onclick = async () => {
     if (!lastTagBackup || lastTagBackup.bookName !== bookName) return;
     if (!window.confirm(`确定恢复「${bookName}」上次批量改标前的条目标题吗？`)) return;
@@ -817,14 +850,25 @@ export async function processWorldInfo(enabled) {
   if (listEl.dataset.avianaWiChange !== '1') {
     listEl.dataset.avianaWiChange = '1';
     listEl.addEventListener('change', (e) => {
-      if (e.target?.name === 'comment') { lastWiSig = ''; processWorldInfo(true); }
+      if (e.target?.name === 'comment' || e.target?.name === 'disable') {
+        lastWiSig = '';
+        processWorldInfo(true);
+      }
+    });
+    listEl.addEventListener('click', (e) => {
+      if (e.target?.closest?.('.killSwitch, .fa-toggle-on, .fa-toggle-off, [name="disable"]')) {
+        setTimeout(() => {
+          lastWiSig = '';
+          processWorldInfo(true);
+        }, 60);
+      }
     });
   }
 
   const isSearching = Boolean(searchInput && searchInput.value.trim() !== '');
   const sig =
     `${groupingEnabled}|${isSearching}|${Array.from(expandedGroups).sort().join(',')}|` +
-    entries.map((el) => `${el.getAttribute('uid') || ''}:${el.querySelector('[name="comment"]')?.value || ''}`).join('|');
+    entries.map((el) => `${el.getAttribute('uid') || ''}:${el.querySelector('[name="comment"]')?.value || ''}:${isWiEntryEnabled(el) ? 1 : 0}`).join('|');
 
   if (sig === lastWiSig) return;
 
@@ -853,12 +897,14 @@ export async function processWorldInfo(enabled) {
 
     listEl.classList.add('aviana-wi-grouped');
 
-    const needFallback = entries.some((el) => !el.querySelector('[name="comment"]')?.value?.trim());
-    const uidTitleMap = needFallback ? await getActiveUidTitleMap() : null;
+    const needFallback = entries.some(
+      (el) => !el.querySelector('[name="comment"]')?.value?.trim() || !hasDomToggleControl(el),
+    );
+    const uidMetaMap = needFallback ? await getActiveUidMetaMap() : null;
 
     const groupMap = new Map();
     for (const entryEl of entries) {
-      const groupName = extractGroupName(entryEl, uidTitleMap);
+      const groupName = extractGroupName(entryEl, uidMetaMap);
       if (!groupMap.has(groupName)) groupMap.set(groupName, []);
       groupMap.get(groupName).push(entryEl);
     }
@@ -879,13 +925,17 @@ export async function processWorldInfo(enabled) {
     for (const groupName of groupNames) {
       const groupEntries = groupMap.get(groupName);
       const isExpanded = isSearching || expandedGroups.has(groupName);
+      let enabledCount = 0;
+      for (const el of groupEntries) {
+        if (isWiEntryEnabled(el, uidMetaMap)) enabledCount++;
+      }
 
       const header = createFolderHeader({
         headerClass: 'aviana-wi-header',
         groupKey: groupName,
         label: groupName,
         isCollapsed: !isExpanded,
-        pillText: `${groupEntries.length} 条`,
+        pillText: `共计${groupEntries.length} · 已开启${enabledCount}`,
         onToggle: () => {
           if (expandedGroups.has(groupName)) expandedGroups.delete(groupName);
           else expandedGroups.add(groupName);
