@@ -10,6 +10,7 @@ export const KEYS = {
   SPLASH_CONFIG: 'aviana_splash_config_v1',
   SPLASH_CHARS: 'aviana_splash_chars_cache_v1',
   AVATAR_CROP: 'aviana_avatar_crop_test_v3',
+  PRESET_FOLDERS: 'aviana_preset_folders_v1',
 };
 
 const zhCollator = (() => {
@@ -77,6 +78,7 @@ export function loadToolSettings() {
     enableQuickPersona: s.enableQuickPersona !== false,
     enableRegexCollapse: s.enableRegexCollapse !== false,
     enableWorldInfoFold: s.enableWorldInfoFold !== false,
+    enablePresetFold: s.enablePresetFold !== false,
     enableMaskTool: s.enableMaskTool !== false,
     enableAvatarTuner: s.enableAvatarTuner !== false,
     enableNarrowLists: Boolean(s.enableNarrowLists),
