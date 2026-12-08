@@ -74,6 +74,39 @@ function getAllTargetImgs() {
   return imgs;
 }
 
+function unwrapTightClip(img) {
+  const wrap = img.parentElement;
+  if (wrap && wrap.classList?.contains('av-tight-clip')) {
+    wrap.replaceWith(img);
+  }
+}
+
+function clearClipOnBox(box) {
+  if (box && box.dataset.avClip === '1') {
+    const prev = box.dataset.avPrevStyle || '';
+    if (prev) box.setAttribute('style', prev);
+    else box.removeAttribute('style');
+    delete box.dataset.avClip;
+    delete box.dataset.avPrevStyle;
+  }
+}
+
+function resetInlineCrop(img, manageClipFrame = true) {
+  if (img.dataset.avImgStyled === '1') {
+    const prevImg = img.dataset.avPrevImgStyle || '';
+    if (prevImg) img.setAttribute('style', prevImg);
+    else img.removeAttribute('style');
+    delete img.dataset.avImgStyled;
+    delete img.dataset.avPrevImgStyle;
+  }
+  delete img.dataset.avBaseTransform;
+  if (manageClipFrame) {
+    unwrapTightClip(img);
+    clearClipOnBox(img.closest('.avatar'));
+    clearClipOnBox(img.closest('label[for="add_avatar_button"]'));
+  }
+}
+
 function tagAndGetImgs() {
   const items = getAllTargetImgs();
   items.forEach((it) => {
@@ -83,96 +116,97 @@ function tagAndGetImgs() {
       const k = extractAvatarKey(rawSrc);
       if (k) it.img.dataset.avKey = k;
       else delete it.img.dataset.avKey;
+      // 图片 src 变化时（如切换角色卡详情），清掉旧框缓存避免沿用上一张图的裁剪框
+      delete it.img.dataset.avAppliedSig;
+      if (it.img.id === 'avatar_load_preview') {
+        resetInlineCrop(it.img, true);
+      }
     }
     it.key = it.img.dataset.avKey || '';
   });
   return items;
 }
 
-function unwrapTightClip(img) {
-  const wrap = img.parentElement;
-  if (wrap && wrap.classList?.contains('av-tight-clip')) {
-    wrap.replaceWith(img);
-  }
-}
-
-function clearClipOnAvatarBox(avt) {
-  if (avt && avt.dataset.avClip === '1') {
-    const prevAvt = avt.dataset.avPrevStyle || '';
-    if (prevAvt) avt.setAttribute('style', prevAvt);
-    else avt.removeAttribute('style');
-    delete avt.dataset.avClip;
-    delete avt.dataset.avPrevStyle;
-  }
-}
-
-function cropSigOf(key, d) {
-  if (!d) return `${key}::none`;
-  return `${key}::${d.xPct},${d.yPct},${d.scale},${d.ox},${d.oy}`;
+function cropSigOf(key, d, visible) {
+  if (!d) return `${key}::none::${visible ? 1 : 0}`;
+  return `${key}::${d.xPct},${d.yPct},${d.scale},${d.ox},${d.oy}::${visible ? 1 : 0}`;
 }
 
 function applyInlineCropToImg(img, key, d, manageClipFrame) {
-  const sig = cropSigOf(key, d);
+  const isVisible = img.offsetParent !== null;
+  const sig = cropSigOf(key, d, isVisible);
   if (img.dataset.avAppliedSig === sig) return;
   img.dataset.avAppliedSig = sig;
 
-  const avt = img.closest('.avatar');
+  const isPreview = img.id === 'avatar_load_preview';
+  const clipBox = isPreview
+    ? (img.closest('label[for="add_avatar_button"]') || img.closest('.avatar'))
+    : img.closest('.avatar');
+
   const isModified = Boolean(d && (d.scale > 100 || d.ox !== 0 || d.oy !== 0 || d.xPct !== 50 || d.yPct !== 50));
   const needClip = Boolean(d && (d.scale > 100 || d.ox !== 0 || d.oy !== 0));
 
   if (!isModified) {
-    if (img.dataset.avImgStyled === '1') {
-      const prevImg = img.dataset.avPrevImgStyle || '';
-      if (prevImg) img.setAttribute('style', prevImg);
-      else img.removeAttribute('style');
-      delete img.dataset.avImgStyled;
-      delete img.dataset.avPrevImgStyle;
-    }
-    if (manageClipFrame) {
-      unwrapTightClip(img);
-      clearClipOnAvatarBox(avt);
-    }
+    resetInlineCrop(img, manageClipFrame);
     return;
   }
 
+  // 在修改内联样式前记录图片原有的定位和 CSS transform（避免覆盖美化的居中/绝对定位）
   if (img.dataset.avImgStyled !== '1') {
+    const baseCs = getComputedStyle(img);
+    img.dataset.avBaseTransform = baseCs.transform || 'none';
+    img.dataset.avBasePosition = baseCs.position || 'static';
     img.dataset.avImgStyled = '1';
     img.dataset.avPrevImgStyle = img.getAttribute('style') || '';
   }
 
+  const basePos = img.dataset.avBasePosition || 'static';
+  const isPositioned = basePos === 'absolute' || basePos === 'fixed';
+  const hasBaseTransform = Boolean(img.dataset.avBaseTransform && img.dataset.avBaseTransform !== 'none');
+
+  let allowTransform = needClip && !hasBaseTransform;
+
   if (manageClipFrame) {
     if (!needClip) {
       unwrapTightClip(img);
-      clearClipOnAvatarBox(avt);
+      clearClipOnBox(clipBox);
+    } else if (!isVisible) {
+      // 抽屉未展开时先不做包裹裁剪，防止量出 0px/异常尺寸把图裁没
+      allowTransform = false;
+      unwrapTightClip(img);
+      clearClipOnBox(clipBox);
     } else {
       const imgR = img.getBoundingClientRect();
-      const avtR = avt ? avt.getBoundingClientRect() : null;
-      const avtIsTight = Boolean(
-        avt && avtR && imgR.width > 10 &&
-        Math.abs(avtR.width - imgR.width) <= 12 &&
-        Math.abs(avtR.height - imgR.height) <= 12
+      const boxR = clipBox ? clipBox.getBoundingClientRect() : null;
+      const boxIsTight = Boolean(
+        clipBox && boxR && imgR.width > 20 && imgR.height > 20 &&
+        Math.abs(boxR.width - imgR.width) <= 14 &&
+        Math.abs(boxR.height - imgR.height) <= 14
       );
 
-      if (avtIsTight) {
+      if (boxIsTight) {
         unwrapTightClip(img);
-        if (avt.dataset.avClip !== '1') {
+        if (clipBox.dataset.avClip !== '1') {
           const csImg = getComputedStyle(img);
-          const csAvt = getComputedStyle(avt);
-          avt.dataset.avClip = '1';
-          avt.dataset.avPrevStyle = avt.getAttribute('style') || '';
-          avt.style.setProperty('overflow', 'hidden', 'important');
-          if (csImg.borderRadius && csImg.borderRadius !== '0px') {
-            avt.style.setProperty('border-radius', csImg.borderRadius, 'important');
+          const csBox = getComputedStyle(clipBox);
+          clipBox.dataset.avClip = '1';
+          clipBox.dataset.avPrevStyle = clipBox.getAttribute('style') || '';
+          clipBox.style.setProperty('overflow', 'hidden', 'important');
+          if (csImg.borderRadius && csImg.borderRadius !== '0px' && (!csBox.borderRadius || csBox.borderRadius === '0px')) {
+            clipBox.style.setProperty('border-radius', csImg.borderRadius, 'important');
           }
-          if (csImg.borderTopWidth !== '0px' && csAvt.borderTopWidth === '0px') {
-            avt.style.setProperty('border', csImg.border, 'important');
-          }
-          if (csImg.boxShadow && csImg.boxShadow !== 'none' && (!csAvt.boxShadow || csAvt.boxShadow === 'none')) {
-            avt.style.setProperty('box-shadow', csImg.boxShadow, 'important');
+          if (!isPreview) {
+            if (csImg.borderTopWidth !== '0px' && csBox.borderTopWidth === '0px') {
+              clipBox.style.setProperty('border', csImg.border, 'important');
+            }
+            if (csImg.boxShadow && csImg.boxShadow !== 'none' && (!csBox.boxShadow || csBox.boxShadow === 'none')) {
+              clipBox.style.setProperty('box-shadow', csImg.boxShadow, 'important');
+            }
           }
         }
-      } else if (imgR.width > 10 && imgR.height > 10) {
-        clearClipOnAvatarBox(avt);
+      } else if (!isPreview && !isPositioned && !hasBaseTransform && imgR.width > 20 && imgR.height > 20) {
+        // 仅对气泡/角色列表里非绝对定位的普通头像尝试 tight-clip 包裹，角色卡详情大图绝不包裹 span
+        clearClipOnBox(clipBox);
         let tight = img.parentElement;
         if (!tight || !tight.classList?.contains('av-tight-clip')) {
           const csImg = getComputedStyle(img);
@@ -192,14 +226,11 @@ function applyInlineCropToImg(img, key, d, manageClipFrame) {
           img.replaceWith(tight);
           tight.appendChild(img);
         }
-      } else if (img.dataset.avWaitLoad !== '1') {
-        img.dataset.avWaitLoad = '1';
-        delete img.dataset.avAppliedSig;
-        img.addEventListener('load', () => {
-          delete img.dataset.avWaitLoad;
-          delete img.dataset.avAppliedSig;
-          if (STATE.enabled) applyBaseAndAllCrops();
-        }, { once: true });
+      } else {
+        // 角色卡详情页外框与图片不紧贴或使用绝对定位美化时：安全降级为仅 object-position 移位，绝不吞掉头像
+        allowTransform = false;
+        unwrapTightClip(img);
+        clearClipOnBox(clipBox);
       }
     }
   }
@@ -207,12 +238,14 @@ function applyInlineCropToImg(img, key, d, manageClipFrame) {
   img.style.setProperty('object-fit', 'cover', 'important');
   img.style.setProperty('object-position', `${d.xPct}% ${d.yPct}%`, 'important');
 
-  if (needClip) {
+  if (allowTransform) {
     img.style.setProperty('transform-origin', `${d.xPct}% ${d.yPct}%`, 'important');
     img.style.setProperty('transform', `translate(${d.ox}px, ${d.oy}px) scale(${(d.scale / 100).toFixed(2)})`, 'important');
-    img.style.setProperty('border', 'none', 'important');
-    img.style.setProperty('box-shadow', 'none', 'important');
-    img.style.setProperty('border-radius', '0', 'important');
+    if (!isPreview) {
+      img.style.setProperty('border', 'none', 'important');
+      img.style.setProperty('box-shadow', 'none', 'important');
+      img.style.setProperty('border-radius', '0', 'important');
+    }
   } else {
     img.style.removeProperty('transform-origin');
     img.style.removeProperty('transform');
@@ -302,14 +335,8 @@ function applyBaseAndAllCrops() {
     `
     : '';
 
+  // 不再篡改 label[for="add_avatar_button"] 的宽高，避免破坏美化主题对角色卡头像的定位
   const nextCss = `
-    html body #rm_ch_create_block label[for="add_avatar_button"],
-    html body #avatar_div label[for="add_avatar_button"] {
-      width: fit-content !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-      pointer-events: none !important;
-    }
     html body #avatar_load_preview,
     html body .av-tight-clip {
       pointer-events: auto !important;
@@ -881,7 +908,12 @@ export function onAvatarMagicMenuOpened() {
 }
 
 export function onAvatarThemeChanged() {
-  if (STATE.enabled) applyBaseAndAllCrops();
+  if (!STATE.enabled) return;
+  getAllTargetImgs().forEach(({ img }) => {
+    delete img.dataset.avAppliedSig;
+    resetInlineCrop(img, true);
+  });
+  applyBaseAndAllCrops();
 }
 
 export function processAvatarTuner(enabled) {
@@ -893,24 +925,16 @@ export function processAvatarTuner(enabled) {
     document.getElementById('av-avt-magic-item')?.remove();
     document.getElementById('av-avt-float-btn')?.remove();
     document.querySelectorAll('img[data-av-img-styled="1"]').forEach((img) => {
-      unwrapTightClip(img);
-      const prev = img.dataset.avPrevImgStyle || '';
-      if (prev) img.setAttribute('style', prev);
-      else img.removeAttribute('style');
-      delete img.dataset.avImgStyled;
-      delete img.dataset.avPrevImgStyle;
+      resetInlineCrop(img, true);
     });
     document.querySelectorAll('[data-av-applied-sig]').forEach((img) => {
       delete img.dataset.avAppliedSig;
       delete img.dataset.avLastSrc;
       delete img.dataset.avKey;
+      delete img.dataset.avBasePosition;
     });
-    document.querySelectorAll('[data-av-clip="1"]').forEach((avt) => {
-      const prev = avt.dataset.avPrevStyle || '';
-      if (prev) avt.setAttribute('style', prev);
-      else avt.removeAttribute('style');
-      delete avt.dataset.avClip;
-      delete avt.dataset.avPrevStyle;
+    document.querySelectorAll('[data-av-clip="1"]').forEach((box) => {
+      clearClipOnBox(box);
     });
     return;
   }
