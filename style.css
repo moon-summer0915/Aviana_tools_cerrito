@@ -307,3 +307,28 @@ dialog.aviana-modal-dialog .aviana-modal-actions-group { display: flex; align-it
   #select_chat_div:not(.st-ch-native-mode) .select_chat_block { padding: 9px 10px !important; }
   .st-ch-badge { font-size: 11.5px; padding: 2px 7px; }
 }
+
+/* 世界书批量分组打标区样式 */
+.aviana-wi-batch-row.is-range-start {
+  outline: 2px solid var(--SmartThemeEmColor, #eba523);
+  outline-offset: -2px;
+}
+.aviana-wi-tag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.25));
+}
+.aviana-wi-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+.aviana-wi-tag-input {
+  margin-bottom: 0 !important;
+  padding: 7px 10px !important;
+  font-size: 13px !important;
+}
