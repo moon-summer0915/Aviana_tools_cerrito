@@ -19,7 +19,11 @@ const state = {
   migrated: false,
   autoRenderTimes: [],
   circuitPausedUntil: 0,
+  recoveryTimer: null,
+  followUpTimer: null,
   presetListenerBound: false,
+  managerObserver: null,
+  observedManager: null,
 };
 
 function migrateLegacyIfNeeded() {
@@ -99,6 +103,69 @@ function isPromptEnabled(li) {
   return true;
 }
 
+/* ==================== 滚动位置锚定（防止列表重建时页面乱跳） ==================== */
+function getScrollParent(el) {
+  let cur = el?.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const oy = getComputedStyle(cur).overflowY;
+    if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && cur.scrollHeight > cur.clientHeight + 2) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+function captureScrollAnchor(list, anchorType, anchorVal) {
+  if (!list) return null;
+  const sp = getScrollParent(list);
+  const prevScrollTop = sp ? sp.scrollTop : 0;
+  let anchorEl = null;
+  if (anchorType === 'item' && anchorVal) {
+    anchorEl = getPromptItems(list).find((el) => el.getAttribute('data-pm-identifier') === anchorVal) || null;
+  } else if (anchorType === 'group' && anchorVal) {
+    anchorEl = list.querySelector(`.aviana-preset-header[data-group-key="${CSS.escape(anchorVal)}"]`);
+  }
+  const prevTop = anchorEl && anchorEl.offsetParent !== null ? anchorEl.getBoundingClientRect().top : null;
+  return { sp, prevScrollTop, anchorType, anchorVal, prevTop };
+}
+
+function restoreScrollAnchor(anchor) {
+  if (!anchor || !anchor.sp) return;
+  const { sp, prevScrollTop, anchorType, anchorVal, prevTop } = anchor;
+  const list = document.querySelector(SELECTORS.promptList);
+  if (list && prevTop !== null && anchorVal) {
+    let newEl = null;
+    if (anchorType === 'item') {
+      newEl = getPromptItems(list).find((el) => el.getAttribute('data-pm-identifier') === anchorVal) || null;
+    } else if (anchorType === 'group') {
+      newEl = list.querySelector(`.aviana-preset-header[data-group-key="${CSS.escape(anchorVal)}"]`);
+    }
+    if (newEl && newEl.offsetParent !== null) {
+      const diff = newEl.getBoundingClientRect().top - prevTop;
+      if (Math.abs(diff) > 1) {
+        sp.scrollTop = Math.max(0, prevScrollTop + diff);
+        return;
+      }
+    }
+  }
+  if (Math.abs(sp.scrollTop - prevScrollTop) > 2) {
+    sp.scrollTop = prevScrollTop;
+  }
+}
+
+function lockListMinHeight(list) {
+  if (!list) return () => {};
+  const h = list.offsetHeight;
+  if (h > 40) {
+    list.style.minHeight = `${h}px`;
+  }
+  return () => {
+    const curList = document.querySelector(SELECTORS.promptList);
+    if (curList) curList.style.minHeight = '';
+  };
+}
+
 function calcGroupStats(slice) {
   const toggleable = [];
   let enabledAll = 0;
@@ -145,7 +212,7 @@ function updateAllBadgeCounts() {
     if (idx1 === -1 || idx2 === -1) continue;
     const slice = items.slice(Math.min(idx1, idx2), Math.max(idx1, idx2) + 1);
     const st = calcGroupStats(slice);
-    const header = list.querySelector(`.aviana-preset-header[data-group-key="${g.id}"]`);
+    const header = list.querySelector(`.aviana-preset-header[data-group-key="${CSS.escape(g.id)}"]`);
     if (!header) continue;
     const badge = header.querySelector('.aviana-preset-stat-pill');
     if (badge) badge.textContent = st.badgeText;
@@ -154,7 +221,7 @@ function updateAllBadgeCounts() {
   }
 }
 
-async function batchTogglePresetGroup(g) {
+function batchTogglePresetGroup(g) {
   if (state.batchToggling) return;
   const list = document.querySelector(SELECTORS.promptList);
   if (!list) return;
@@ -176,9 +243,13 @@ async function batchTogglePresetGroup(g) {
 
   if (targetIds.length === 0) return;
 
+  const anchor = captureScrollAnchor(list, 'group', g.id);
+  const unlockHeight = lockListMinHeight(list);
+
   state.batchToggling = true;
   let changed = 0;
   try {
+    // 单帧同步完成全部点击，避免中途多次重绘造成屏幕上下剧烈跳动
     for (let i = 0; i < targetIds.length; i++) {
       const id = targetIds[i];
       const curList = document.querySelector(SELECTORS.promptList);
@@ -190,16 +261,22 @@ async function batchTogglePresetGroup(g) {
           changed++;
         }
       }
-      if (i % 4 === 3) {
-        await new Promise((r) => setTimeout(r, 0));
-      }
     }
+    renderPresetFolders(true);
+    restoreScrollAnchor(anchor);
     window.toastr?.success?.(`已一键${nextEnable ? '开启' : '关闭'}「${g.title}」(${changed} 条)`, '预设折叠');
   } finally {
     state.batchToggling = false;
-    setTimeout(() => {
-      if (state.enabled) renderPresetFolders(true);
-    }, 60);
+    // 兜底：防止酒馆异步算 Token 后再次重刷列表
+    if (state.followUpTimer) clearTimeout(state.followUpTimer);
+    state.followUpTimer = setTimeout(() => {
+      state.followUpTimer = null;
+      if (state.enabled) {
+        renderPresetFolders(true);
+        restoreScrollAnchor(anchor);
+      }
+      unlockHeight();
+    }, 120);
   }
 }
 
@@ -335,12 +412,15 @@ function finishPickingAt(endId) {
 }
 
 function toggleGroup(groupId) {
+  const list = document.querySelector(SELECTORS.promptList);
+  const anchor = captureScrollAnchor(list, 'group', groupId);
   const groups = getPresetGroups();
   const target = groups.find((g) => g.id === groupId);
   if (!target) return;
   target.collapsed = !target.collapsed;
   setPresetGroups(groups);
   renderPresetFolders(true);
+  restoreScrollAnchor(anchor);
 }
 
 function setAllCollapsed(collapsed) {
@@ -458,35 +538,80 @@ function attachListEvents(list) {
   if (list.dataset.avianaPresetBound === '1') return;
   list.dataset.avianaPresetBound = '1';
 
+  // 1. 捕获阶段：划区模式拦截选点；非划区模式点单条开关时提前锁住高度与滚动锚点
   list.addEventListener(
     'click',
     (e) => {
-      if (!state.enabled || !state.picking) return;
-      if (e.target.closest('.aviana-preset-node') || e.target.closest('.drag-handle')) return;
-      const li = e.target.closest(SELECTORS.promptItem);
-      if (!li || li.classList.contains('aviana-preset-node')) return;
+      if (!state.enabled) return;
 
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
+      if (state.picking) {
+        if (e.target.closest('.aviana-preset-node') || e.target.closest('.drag-handle')) return;
+        const li = e.target.closest(SELECTORS.promptItem);
+        if (!li || li.classList.contains('aviana-preset-node')) return;
 
-      const id = li.getAttribute('data-pm-identifier');
-      const name = getPromptName(li);
-      if (!state.startId) startPickingFrom(id, name);
-      else finishPickingAt(id);
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+
+        const id = li.getAttribute('data-pm-identifier');
+        const name = getPromptName(li);
+        if (!state.startId) startPickingFrom(id, name);
+        else finishPickingAt(id);
+        return;
+      }
+
+      if (state.batchToggling) return;
+      if (e.target.closest('.aviana-preset-node')) return;
+
+      const toggleHit = e.target.closest('.prompt-manager-toggle-action, .fa-toggle-on, .fa-toggle-off, input[type="checkbox"]');
+      if (toggleHit) {
+        const li = toggleHit.closest(SELECTORS.promptItem);
+        const itemId = li?.getAttribute('data-pm-identifier');
+        if (!itemId) return;
+
+        const anchor = captureScrollAnchor(list, 'item', itemId);
+        const unlockHeight = lockListMinHeight(list);
+
+        // 微任务阶段（下一帧绘制前）立即恢复折叠并复位滚动条，杜绝页面往上跳
+        Promise.resolve().then(() => {
+          if (!state.enabled || state.batchToggling) return;
+          renderPresetFolders(true);
+          restoreScrollAnchor(anchor);
+        });
+
+        if (state.followUpTimer) clearTimeout(state.followUpTimer);
+        state.followUpTimer = setTimeout(() => {
+          state.followUpTimer = null;
+          if (state.enabled && !state.batchToggling) {
+            renderPresetFolders(true);
+            restoreScrollAnchor(anchor);
+          }
+          unlockHeight();
+        }, 90);
+      }
     },
     true,
   );
+}
 
-  list.addEventListener('click', (e) => {
-    if (!state.enabled || state.picking || state.batchToggling) return;
-    if (e.target.closest('.aviana-preset-node')) return;
-    if (e.target.closest('.prompt-manager-toggle-action, .fa-toggle-on, .fa-toggle-off, input[type="checkbox"]')) {
-      setTimeout(() => {
-        if (state.enabled) updateAllBadgeCounts();
-      }, 60);
+// 监听预设外层容器：若酒馆或美化插件整体换掉了列表/顶栏，自动重新挂回工具栏
+function ensureManagerWatcher(list) {
+  const manager = list?.closest(SELECTORS.managerContainer) || list?.parentElement;
+  if (!manager || state.observedManager === manager) return;
+
+  state.managerObserver?.disconnect();
+  state.observedManager = manager;
+  state.managerObserver = new MutationObserver(() => {
+    if (!state.enabled || state.isRendering || state.batchToggling) return;
+    const curList = document.querySelector(SELECTORS.promptList);
+    if (!curList) return;
+    if (!document.getElementById('aviana-preset-toolbar') || curList.dataset.avianaPresetBound !== '1') {
+      requestAnimationFrame(() => {
+        if (state.enabled) renderPresetFolders(true);
+      });
     }
   });
+  state.managerObserver.observe(manager, { childList: true });
 }
 
 function needsRepair(list) {
@@ -595,10 +720,25 @@ function createPresetHeaderEl(g, slice) {
   return header;
 }
 
+function scheduleCircuitRecovery() {
+  if (state.recoveryTimer) return;
+  const waitMs = Math.max(120, state.circuitPausedUntil - Date.now() + 60);
+  state.recoveryTimer = setTimeout(() => {
+    state.recoveryTimer = null;
+    if (!state.enabled) return;
+    const list = document.querySelector(SELECTORS.promptList);
+    if (list && needsRepair(list)) {
+      renderPresetFolders(true);
+    }
+  }, waitMs);
+}
+
 function renderPresetFolders(force = false) {
-  if (state.isRendering || !state.enabled || state.batchToggling) return;
+  if (state.isRendering || !state.enabled || (state.batchToggling && !force)) return;
   const list = document.querySelector(SELECTORS.promptList);
   if (!list) return;
+
+  ensureManagerWatcher(list);
 
   if (!force && !needsRepair(list)) {
     updateAllBadgeCounts();
@@ -607,14 +747,21 @@ function renderPresetFolders(force = false) {
 
   if (!force) {
     const now = Date.now();
-    if (now < state.circuitPausedUntil) return;
-    state.autoRenderTimes = state.autoRenderTimes.filter((ts) => now - ts < 1500);
+    if (now < state.circuitPausedUntil) {
+      scheduleCircuitRecovery();
+      return;
+    }
+    state.autoRenderTimes = state.autoRenderTimes.filter((ts) => now - ts < 1200);
     state.autoRenderTimes.push(now);
-    if (state.autoRenderTimes.length > 5) {
-      state.circuitPausedUntil = now + 2000;
+    if (state.autoRenderTimes.length > 8) {
+      state.circuitPausedUntil = now + 800;
+      scheduleCircuitRecovery();
       return;
     }
   }
+
+  const sp = getScrollParent(list);
+  const prevScrollTop = sp ? sp.scrollTop : 0;
 
   state.isRendering = true;
   try {
@@ -649,6 +796,9 @@ function renderPresetFolders(force = false) {
     }
 
     updatePickingUI();
+    if (sp && Math.abs(sp.scrollTop - prevScrollTop) > 2) {
+      sp.scrollTop = prevScrollTop;
+    }
   } finally {
     state.isRendering = false;
   }
@@ -657,6 +807,10 @@ function renderPresetFolders(force = false) {
 export function resetPresetSig() {
   state.circuitPausedUntil = 0;
   state.autoRenderTimes = [];
+  if (state.recoveryTimer) {
+    clearTimeout(state.recoveryTimer);
+    state.recoveryTimer = null;
+  }
 }
 
 export function processPresetManager(enabled) {
@@ -682,9 +836,20 @@ export function processPresetManager(enabled) {
     state.picking = false;
     state.startId = null;
     state.startName = '';
+    if (state.recoveryTimer) {
+      clearTimeout(state.recoveryTimer);
+      state.recoveryTimer = null;
+    }
+    if (state.followUpTimer) {
+      clearTimeout(state.followUpTimer);
+      state.followUpTimer = null;
+    }
+    state.managerObserver?.disconnect();
+    state.observedManager = null;
     document.getElementById('aviana-preset-pickbar')?.remove();
     document.getElementById('aviana-preset-toolbar')?.remove();
     if (list) {
+      list.style.minHeight = '';
       list.querySelectorAll(':scope > .aviana-preset-header').forEach((el) => el.remove());
       list.querySelectorAll('.aviana-preset-hidden, .aviana-preset-in-group, .aviana-preset-start').forEach((el) => {
         el.classList.remove('aviana-preset-hidden', 'aviana-preset-in-group', 'aviana-preset-start');
