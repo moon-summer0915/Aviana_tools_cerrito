@@ -6,6 +6,7 @@ export const KEYS = {
   CHAR_WORLD_CACHE: 'aviana_char_world_cache_v1',
   PERSONA_STATE: 'aviana_persona_grouping_state_v1',
   REGEX_STATE: 'aviana_regex_collapse_state_v1',
+  REGEX_FOLDERS: 'aviana_regex_folders_v1',
   MASK_RULES: 'aviana_mask_rules_v1',
   SPLASH_CONFIG: 'aviana_splash_config_v1',
   SPLASH_CHARS: 'aviana_splash_chars_cache_v1',
