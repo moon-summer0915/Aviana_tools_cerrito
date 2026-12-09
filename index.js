@@ -1,7 +1,4 @@
 import {
-  KEYS,
-  loadJson,
-  saveJson,
   loadToolSettings,
   saveToolSettings,
   applyNarrowSettings,
@@ -17,6 +14,7 @@ import {
 } from './mod_persona.js';
 import { processWorldInfo } from './mod_worldinfo.js';
 import { processPresetManager, resetPresetSig } from './mod_preset.js';
+import { processRegexPanel, resetRegexSig } from './mod_regex.js';
 import {
   processMaskTool,
   onMaskMessageRendered,
@@ -32,108 +30,6 @@ import {
   onAvatarThemeChanged,
   onAvatarMagicMenuOpened,
 } from './mod_avatar.js';
-
-function isRegexRowEnabled(row) {
-  const disableCb = row.querySelector('input.disable_regex');
-  if (disableCb) return !disableCb.checked;
-  if (row.querySelector('.regex-toggle-off')) return false;
-  if (row.querySelector('.regex-toggle-on')) return true;
-
-  const otherCb = Array.from(row.querySelectorAll('input[type="checkbox"]')).find(
-    (cb) => !cb.classList.contains('regex_bulk_checkbox') && !cb.classList.contains('bulk_checkbox')
-  );
-  if (otherCb) {
-    const nameEl = row.querySelector('.regex_script_name, .regex-script-name, span');
-    if (nameEl && (getComputedStyle(nameEl).textDecorationLine || '').includes('line-through')) return false;
-    return Boolean(otherCb.checked);
-  }
-
-  const nameEl = row.querySelector('.regex_script_name, .regex-script-name');
-  if (nameEl) return !(getComputedStyle(nameEl).textDecorationLine || '').includes('line-through');
-  return true;
-}
-
-function processRegexPanel(enabled) {
-  const knownConfigs = [
-    { id: 'saved_regex_scripts', key: 'global', title: '全局正则' },
-    { id: 'saved_preset_scripts', key: 'preset', title: '预设正则' },
-    { id: 'saved_scoped_scripts', key: 'scoped', title: '角色 / 局部正则' },
-  ];
-
-  let targets = knownConfigs.map((cfg) => ({ ...cfg, el: document.getElementById(cfg.id) })).filter((t) => Boolean(t.el));
-
-  if (targets.length === 0) {
-    const regexRoot = document.getElementById('regex_container') || document.querySelector('.regex_settings');
-    if (regexRoot) {
-      const lists = Array.from(regexRoot.querySelectorAll('[id*="scripts"]'));
-      const fallbackMeta = [
-        { key: 'global', title: '全局正则' },
-        { key: 'preset', title: '预设正则' },
-        { key: 'scoped', title: '角色 / 局部正则' },
-      ];
-      targets = lists.slice(0, 3).map((el, i) => ({ ...fallbackMeta[i], el }));
-    }
-  }
-
-  if (targets.length === 0) return;
-
-  if (!enabled) {
-    document.querySelectorAll('.aviana-regex-bar').forEach((bar) => bar.remove());
-    targets.forEach((t) => t.el.classList.remove('aviana-regex-hidden'));
-    return;
-  }
-
-  const state = loadJson(KEYS.REGEX_STATE, {});
-
-  targets.forEach((t) => {
-    const parent = t.el.parentElement;
-    if (!parent) return;
-
-    if (t.el.dataset.avianaRegexHooked !== '1') {
-      t.el.dataset.avianaRegexHooked = '1';
-      ['change', 'click'].forEach((evt) => {
-        t.el.addEventListener(evt, () => requestAnimationFrame(() => processRegexPanel(true)));
-      });
-    }
-
-    const rows = Array.from(t.el.querySelectorAll('.regex-script-label, .regex_script_item'));
-    const total = rows.length;
-    const activeCount = rows.filter(isRegexRowEnabled).length;
-    const isCollapsed = Boolean(state[t.key]);
-    t.el.classList.toggle('aviana-regex-hidden', isCollapsed);
-
-    let bar = t.el.previousElementSibling;
-    if (!bar || !bar.classList?.contains('aviana-regex-bar') || bar.dataset.regexKey !== t.key) {
-      bar = document.createElement('div');
-      bar.className = 'aviana-regex-bar';
-      bar.dataset.regexKey = t.key;
-      parent.insertBefore(bar, t.el);
-
-      bar.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const cur = loadJson(KEYS.REGEX_STATE, {});
-        cur[t.key] = !Boolean(cur[t.key]);
-        saveJson(KEYS.REGEX_STATE, cur);
-        processRegexPanel(true);
-      });
-    }
-
-    const nextText = `${isCollapsed ? '▶' : '▼'} ${t.title}`;
-    const statText = `${total} 条 · 启用 ${activeCount}`;
-    if (bar.dataset.sig !== `${nextText}|${statText}`) {
-      bar.dataset.sig = `${nextText}|${statText}`;
-      bar.textContent = '';
-      const left = document.createElement('span');
-      left.textContent = nextText;
-      const right = document.createElement('span');
-      right.className = 'aviana-folder-pill';
-      right.textContent = statText;
-      bar.appendChild(left);
-      bar.appendChild(right);
-    }
-  });
-}
 
 async function mountExtensionPanel() {
   const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
@@ -163,6 +59,7 @@ async function mountExtensionPanel() {
       resetCharSig();
       resetPersonaSig();
       resetPresetSig();
+      resetRegexSig();
       refreshAll();
     });
   };
