@@ -390,3 +390,83 @@ li.aviana-folder-header.aviana-preset-header {
   white-space: nowrap;
   font-weight: 500;
 }
+
+/* 分组标题旁一键全开/全关小开关（世界书 / 预设 / 正则通用） */
+.aviana-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 19px;
+  min-width: 34px;
+  min-height: 19px;
+  padding: 0;
+  margin: 0 2px;
+  border-radius: 999px;
+  border: 1px solid var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.35));
+  background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 14%, transparent);
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.aviana-switch::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--SmartThemeBodyColor, #ccc);
+  opacity: 0.72;
+  transform: translate(0, -50%);
+  transition: transform 0.18s ease, opacity 0.18s ease, background 0.18s ease;
+}
+.aviana-switch.is-on {
+  background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) 42%, transparent);
+  border-color: var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5));
+}
+.aviana-switch.is-on::after {
+  background: #ffffff;
+  opacity: 1;
+  transform: translate(15px, -50%);
+}
+.aviana-switch.is-partial {
+  background: color-mix(in srgb, var(--SmartThemeEmColor, #eba523) 26%, transparent);
+  border-color: var(--SmartThemeEmColor, rgba(235, 165, 35, 0.75));
+}
+.aviana-switch.is-partial::after {
+  background: #ffffff;
+  opacity: 0.92;
+  transform: translate(7.5px, -50%);
+}
+
+/* 正则面板工具栏与划区子分组 */
+#aviana-regex-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.aviana-regex-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.aviana-regex-subfolder {
+  margin: 6px 0 4px 0 !important;
+}
+.aviana-regex-sub-hidden {
+  display: none !important;
+}
+.aviana-regex-in-group {
+  box-shadow: inset 3px 0 0 var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) !important;
+}
+.aviana-regex-start {
+  outline: 2px solid var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) !important;
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--SmartThemeEmColor, #4691f5)) 14%, transparent) !important;
+}
