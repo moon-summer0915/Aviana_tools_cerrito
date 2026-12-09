@@ -7,6 +7,7 @@ let lastDeletedBackup = null;
 let lastTagBackup = null;
 let lastWiSig = '';
 let wiRunning = false;
+let wiBatchToggling = false;
 
 async function getWiModule() {
   if (wiModule) return wiModule;
@@ -99,7 +100,6 @@ function extractGroupName(entryEl, uidMetaMap) {
   return getPrefixFromTitle(title);
 }
 
-// 检测世界书单条是否处于“已开启”状态
 function hasDomToggleControl(entryEl) {
   return Boolean(entryEl.querySelector('.killSwitch, .fa-toggle-on, .fa-toggle-off, input[name="disable"]'));
 }
@@ -133,6 +133,39 @@ async function saveAndRefreshBook(wi, bookName, data) {
     lastWiSig = '';
     processWorldInfo(true);
   }, 150);
+}
+
+async function toggleWiGroupEntries(groupName, groupEntries, nextEnable) {
+  if (wiBatchToggling) return;
+  const bookName = getCurrentBookName();
+  if (!bookName) {
+    window.toastr?.warning?.('请先选择一本世界书');
+    return;
+  }
+  const wi = await getWiModule();
+  if (!wi) {
+    window.toastr?.error?.('未获取到酒馆 world-info 模块，请刷新页面后重试');
+    return;
+  }
+
+  wiBatchToggling = true;
+  try {
+    const data = await wi.loadWorldInfo(bookName);
+    if (!data?.entries) return;
+
+    let changed = 0;
+    for (const el of groupEntries) {
+      const uid = el.getAttribute('uid');
+      if (uid && data.entries[uid]) {
+        data.entries[uid].disable = !nextEnable;
+        changed++;
+      }
+    }
+    await saveAndRefreshBook(wi, bookName, data);
+    window.toastr?.success?.(`已一键${nextEnable ? '开启' : '关闭'}「${groupName}」(${changed} 条)`);
+  } finally {
+    wiBatchToggling = false;
+  }
 }
 
 function docEl(tag, cls = '', text = '') {
@@ -943,6 +976,28 @@ export async function processWorldInfo(enabled) {
           processWorldInfo(true);
         },
       });
+
+      const statsEl = header.querySelector('.aviana-folder-stats');
+      if (statsEl && groupEntries.length > 0) {
+        const isOn = enabledCount > 0;
+        const isPartial = enabledCount > 0 && enabledCount < groupEntries.length;
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.className = `aviana-switch${isOn ? ' is-on' : ''}${isPartial ? ' is-partial' : ''}`;
+        sw.setAttribute('aria-pressed', String(isOn));
+        sw.title = isPartial
+          ? `部分开启 (${enabledCount}/${groupEntries.length})，点击一键全关`
+          : isOn
+            ? '已全开，点击一键全关'
+            : '已全关，点击一键全开';
+        sw.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleWiGroupEntries(groupName, groupEntries, enabledCount === 0);
+        });
+        statsEl.appendChild(sw);
+      }
+
       header.style.order = String(orderIdx++);
       frag.appendChild(header);
 
