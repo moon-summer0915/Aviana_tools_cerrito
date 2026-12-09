@@ -15,6 +15,7 @@ const state = {
   startId: null,
   startName: '',
   isRendering: false,
+  batchToggling: false,
   migrated: false,
   autoRenderTimes: [],
   circuitPausedUntil: 0,
@@ -75,6 +76,10 @@ function getPromptName(li) {
   return byCls || li.getAttribute('data-pm-identifier') || '未命名条目';
 }
 
+function getPromptToggleEl(li) {
+  return li?.querySelector('.prompt-manager-toggle-action, .fa-toggle-on, .fa-toggle-off, input[type="checkbox"]') || null;
+}
+
 function isPromptEnabled(li) {
   if (!li) return false;
   if (li.classList.contains('completion_prompt_manager_prompt_disabled')) return false;
@@ -94,12 +99,39 @@ function isPromptEnabled(li) {
   return true;
 }
 
-function formatBadgeText(slice) {
-  let enabled = 0;
+function calcGroupStats(slice) {
+  const toggleable = [];
+  let enabledAll = 0;
+  let enabledToggleable = 0;
   for (const li of slice) {
-    if (isPromptEnabled(li)) enabled++;
+    const en = isPromptEnabled(li);
+    if (en) enabledAll++;
+    if (getPromptToggleEl(li)) {
+      toggleable.push(li);
+      if (en) enabledToggleable++;
+    }
   }
-  return `共${slice.length}条 · 已开${enabled}条`;
+  return {
+    total: slice.length,
+    enabledAll,
+    toggleable,
+    enabledToggleable,
+    badgeText: `共${slice.length}条 · 已开${enabledAll}条`,
+  };
+}
+
+function syncSwitchVisual(sw, total, enabledCount, title) {
+  if (!sw) return;
+  const isOn = enabledCount > 0;
+  const isPartial = enabledCount > 0 && enabledCount < total;
+  sw.classList.toggle('is-on', isOn);
+  sw.classList.toggle('is-partial', isPartial);
+  sw.setAttribute('aria-pressed', String(isOn));
+  sw.title = isPartial
+    ? `部分开启 (${enabledCount}/${total})，点击一键全关「${title}」`
+    : isOn
+      ? `已全开，点击一键全关「${title}」`
+      : `已全关，点击一键全开「${title}」`;
 }
 
 function updateAllBadgeCounts() {
@@ -112,8 +144,62 @@ function updateAllBadgeCounts() {
     const idx2 = items.findIndex((el) => el.getAttribute('data-pm-identifier') === g.endId);
     if (idx1 === -1 || idx2 === -1) continue;
     const slice = items.slice(Math.min(idx1, idx2), Math.max(idx1, idx2) + 1);
-    const badge = list.querySelector(`.aviana-preset-header[data-group-key="${g.id}"] .aviana-preset-stat-pill`);
-    if (badge) badge.textContent = formatBadgeText(slice);
+    const st = calcGroupStats(slice);
+    const header = list.querySelector(`.aviana-preset-header[data-group-key="${g.id}"]`);
+    if (!header) continue;
+    const badge = header.querySelector('.aviana-preset-stat-pill');
+    if (badge) badge.textContent = st.badgeText;
+    const sw = header.querySelector('.aviana-switch');
+    if (sw) syncSwitchVisual(sw, st.toggleable.length, st.enabledToggleable, g.title);
+  }
+}
+
+async function batchTogglePresetGroup(g) {
+  if (state.batchToggling) return;
+  const list = document.querySelector(SELECTORS.promptList);
+  if (!list) return;
+
+  const items = getPromptItems(list);
+  const idx1 = items.findIndex((el) => el.getAttribute('data-pm-identifier') === g.startId);
+  const idx2 = items.findIndex((el) => el.getAttribute('data-pm-identifier') === g.endId);
+  if (idx1 === -1 || idx2 === -1) return;
+
+  const slice = items.slice(Math.min(idx1, idx2), Math.max(idx1, idx2) + 1);
+  const st = calcGroupStats(slice);
+  if (st.toggleable.length === 0) return;
+
+  const nextEnable = st.enabledToggleable === 0;
+  const targetIds = st.toggleable
+    .filter((li) => isPromptEnabled(li) !== nextEnable)
+    .map((li) => li.getAttribute('data-pm-identifier'))
+    .filter(Boolean);
+
+  if (targetIds.length === 0) return;
+
+  state.batchToggling = true;
+  let changed = 0;
+  try {
+    for (let i = 0; i < targetIds.length; i++) {
+      const id = targetIds[i];
+      const curList = document.querySelector(SELECTORS.promptList);
+      const curLi = getPromptItems(curList).find((el) => el.getAttribute('data-pm-identifier') === id);
+      if (curLi && isPromptEnabled(curLi) !== nextEnable) {
+        const btn = getPromptToggleEl(curLi);
+        if (btn) {
+          btn.click();
+          changed++;
+        }
+      }
+      if (i % 4 === 3) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    window.toastr?.success?.(`已一键${nextEnable ? '开启' : '关闭'}「${g.title}」(${changed} 条)`, '预设折叠');
+  } finally {
+    state.batchToggling = false;
+    setTimeout(() => {
+      if (state.enabled) renderPresetFolders(true);
+    }, 60);
   }
 }
 
@@ -393,7 +479,7 @@ function attachListEvents(list) {
   );
 
   list.addEventListener('click', (e) => {
-    if (!state.enabled || state.picking) return;
+    if (!state.enabled || state.picking || state.batchToggling) return;
     if (e.target.closest('.aviana-preset-node')) return;
     if (e.target.closest('.prompt-manager-toggle-action, .fa-toggle-on, .fa-toggle-off, input[type="checkbox"]')) {
       setTimeout(() => {
@@ -435,6 +521,8 @@ function needsRepair(list) {
 }
 
 function createPresetHeaderEl(g, slice) {
+  const st = calcGroupStats(slice);
+
   const header = document.createElement('li');
   header.className = `aviana-folder-header aviana-preset-header aviana-preset-node${g.collapsed ? ' is-collapsed' : ''}`;
   header.dataset.groupKey = g.id;
@@ -457,7 +545,21 @@ function createPresetHeaderEl(g, slice) {
 
   const pill = document.createElement('span');
   pill.className = 'aviana-folder-pill aviana-preset-stat-pill';
-  pill.textContent = formatBadgeText(slice);
+  pill.textContent = st.badgeText;
+  stats.appendChild(pill);
+
+  if (st.toggleable.length > 0) {
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'aviana-switch';
+    syncSwitchVisual(sw, st.toggleable.length, st.enabledToggleable, g.title);
+    sw.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      batchTogglePresetGroup(g);
+    });
+    stats.appendChild(sw);
+  }
 
   const renameBtn = document.createElement('button');
   renameBtn.type = 'button';
@@ -481,7 +583,7 @@ function createPresetHeaderEl(g, slice) {
     disbandGroup(g.id);
   });
 
-  stats.append(pill, renameBtn, disbandBtn);
+  stats.append(renameBtn, disbandBtn);
   header.append(left, stats);
 
   header.addEventListener('click', (e) => {
@@ -494,7 +596,7 @@ function createPresetHeaderEl(g, slice) {
 }
 
 function renderPresetFolders(force = false) {
-  if (state.isRendering || !state.enabled) return;
+  if (state.isRendering || !state.enabled || state.batchToggling) return;
   const list = document.querySelector(SELECTORS.promptList);
   if (!list) return;
 
@@ -503,7 +605,6 @@ function renderPresetFolders(force = false) {
     return;
   }
 
-  // 防与其他插件循环互刷的熔断保护
   if (!force) {
     const now = Date.now();
     if (now < state.circuitPausedUntil) return;
