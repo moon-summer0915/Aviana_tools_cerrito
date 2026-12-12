@@ -124,6 +124,27 @@ function isWiEntryEnabled(entryEl, uidMetaMap = null) {
   return true;
 }
 
+// 彻底阻断弹窗内所有触摸/鼠标/焦点事件冒泡到 document，防止酒馆误关背后的世界书抽屉
+function shieldDialogEvents(dialog, closeFn) {
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeFn();
+  });
+  ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'focusin'].forEach((evt) => {
+    dialog.addEventListener(evt, (e) => e.stopPropagation());
+  });
+  dialog.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+        closeFn();
+      }
+    }
+  });
+}
+
 async function saveAndRefreshBook(wi, bookName, data) {
   lastWiSig = '';
   await wi.saveWorldInfo(bookName, data, true, { refreshEditor: true });
@@ -195,26 +216,14 @@ async function openBatchTagDialog() {
 
   document.getElementById('aviana-wi-tag-dialog')?.remove();
 
-  const entriesArr = Object.entries(data.entries)
-    .map(([uid, entry]) => {
-      const rawComment = String(entry?.comment || '').trim();
-      return {
-        uid: String(uid),
-        numUid: parseInt(uid, 10) || 0,
-        rawComment,
-        title: rawComment || `(无标题 #${uid})`,
-        prefix: getPrefixFromTitle(rawComment),
-        content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
-        disabled: Boolean(entry?.disable),
-      };
-    })
-    .sort((a, b) => a.numUid - b.numUid);
-
+  let entriesArr = [];
+  let prefixes = [];
   const selectedUids = new Set();
   let filterPrefix = '__ALL__';
   let searchText = '';
   let rangePicking = false;
   let rangeStartUid = null;
+  let isBusy = false;
 
   const dialog = document.createElement('dialog');
   dialog.id = 'aviana-wi-tag-dialog';
@@ -244,22 +253,6 @@ async function openBatchTagDialog() {
   const prefixSel = document.createElement('select');
   prefixSel.className = 'aviana-select';
   prefixSel.style.maxWidth = '135px';
-  const prefixes = Array.from(new Set(entriesArr.map((e) => e.prefix))).sort((a, b) => {
-    if (a === '未分组') return -1;
-    if (b === '未分组') return 1;
-    if (a === '[通用]') return -1;
-    if (b === '[通用]') return 1;
-    return a.localeCompare(b, 'zh-CN');
-  });
-
-  [{ v: '__ALL__', t: `全部分类 (${entriesArr.length})` }].concat(
-    prefixes.map((p) => ({ v: p, t: `${p} (${entriesArr.filter((e) => e.prefix === p).length})` }))
-  ).forEach((o) => {
-    const opt = document.createElement('option');
-    opt.value = o.v;
-    opt.textContent = o.t;
-    prefixSel.appendChild(opt);
-  });
   filterRow.append(searchInp, prefixSel);
   dialog.appendChild(filterRow);
 
@@ -269,7 +262,6 @@ async function openBatchTagDialog() {
   const selectAllBtn = docEl('button', 'aviana-btn aviana-btn-mini', '全选当前');
   const clearSelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '取消全选');
   const undoTagBtn = docEl('button', 'aviana-btn aviana-btn-mini', '↩️ 撤销改标');
-  undoTagBtn.style.display = lastTagBackup && lastTagBackup.bookName === bookName ? 'inline-flex' : 'none';
   [onlyUngroupedBtn, rangeBtn, selectAllBtn, clearSelBtn, undoTagBtn].forEach((b) => { b.type = 'button'; });
   quickRow.append(onlyUngroupedBtn, rangeBtn, selectAllBtn, clearSelBtn, undoTagBtn);
   dialog.appendChild(quickRow);
@@ -278,35 +270,17 @@ async function openBatchTagDialog() {
   dialog.appendChild(listWrap);
 
   const tagPanel = docEl('div', 'aviana-wi-tag-panel');
-  const existingTags = prefixes.filter((p) => p !== '未分组');
+  const chipsWrap = docEl('div', 'aviana-wi-tag-chips');
   const tagInput = document.createElement('input');
   tagInput.type = 'text';
   tagInput.className = 'aviana-modal-input aviana-wi-tag-input';
-  tagInput.placeholder = '点下方已有标签，或输入新标签（如：剧情、文风）';
-
-  if (existingTags.length > 0) {
-    const chipsWrap = docEl('div', 'aviana-wi-tag-chips');
-    existingTags.forEach((tag) => {
-      const clean = normalizeTagName(tag);
-      const chip = docEl('button', 'aviana-btn aviana-btn-mini aviana-wi-tag-chip', tag);
-      chip.type = 'button';
-      chip.dataset.tag = clean;
-      chip.onclick = () => {
-        tagInput.value = clean;
-        chipsWrap.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
-          c.classList.toggle('is-active', c === chip);
-        });
-      };
-      chipsWrap.appendChild(chip);
-    });
-    tagPanel.appendChild(chipsWrap);
-  }
-  tagPanel.appendChild(tagInput);
+  tagInput.placeholder = '点上方已有标签，或输入新标签（如：剧情、文风）';
+  tagPanel.append(chipsWrap, tagInput);
   dialog.appendChild(tagPanel);
 
   tagInput.addEventListener('input', () => {
     const cur = normalizeTagName(tagInput.value);
-    tagPanel.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
+    chipsWrap.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
       c.classList.toggle('is-active', c.dataset.tag === cur);
     });
   });
@@ -321,6 +295,67 @@ async function openBatchTagDialog() {
   actBtns.append(clearTagBtn, applyTagBtn);
   foot.append(statSpan, actBtns);
   dialog.appendChild(foot);
+
+  function rebuildDataFromBook(bookData) {
+    entriesArr = Object.entries(bookData?.entries || {})
+      .map(([uid, entry]) => {
+        const rawComment = String(entry?.comment || '').trim();
+        return {
+          uid: String(uid),
+          numUid: parseInt(uid, 10) || 0,
+          rawComment,
+          title: rawComment || `(无标题 #${uid})`,
+          prefix: getPrefixFromTitle(rawComment),
+          content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
+          disabled: Boolean(entry?.disable),
+        };
+      })
+      .sort((a, b) => a.numUid - b.numUid);
+
+    prefixes = Array.from(new Set(entriesArr.map((e) => e.prefix))).sort((a, b) => {
+      if (a === '未分组') return -1;
+      if (b === '未分组') return 1;
+      if (a === '[通用]') return -1;
+      if (b === '[通用]') return 1;
+      return a.localeCompare(b, 'zh-CN');
+    });
+
+    if (filterPrefix !== '__ALL__' && !prefixes.includes(filterPrefix)) {
+      filterPrefix = '__ALL__';
+    }
+
+    prefixSel.textContent = '';
+    [{ v: '__ALL__', t: `全部分类 (${entriesArr.length})` }]
+      .concat(prefixes.map((p) => ({ v: p, t: `${p} (${entriesArr.filter((e) => e.prefix === p).length})` })))
+      .forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.v;
+        opt.textContent = o.t;
+        prefixSel.appendChild(opt);
+      });
+    prefixSel.value = filterPrefix;
+
+    const existingTags = prefixes.filter((p) => p !== '未分组');
+    chipsWrap.textContent = '';
+    chipsWrap.style.display = existingTags.length > 0 ? 'flex' : 'none';
+    const curTag = normalizeTagName(tagInput.value);
+    existingTags.forEach((tag) => {
+      const clean = normalizeTagName(tag);
+      const chip = docEl('button', 'aviana-btn aviana-btn-mini aviana-wi-tag-chip', tag);
+      chip.type = 'button';
+      chip.dataset.tag = clean;
+      if (clean === curTag) chip.classList.add('is-active');
+      chip.onclick = () => {
+        tagInput.value = clean;
+        chipsWrap.querySelectorAll('.aviana-wi-tag-chip').forEach((c) => {
+          c.classList.toggle('is-active', c === chip);
+        });
+      };
+      chipsWrap.appendChild(chip);
+    });
+
+    undoTagBtn.style.display = lastTagBackup && lastTagBackup.bookName === bookName ? 'inline-flex' : 'none';
+  }
 
   function getFiltered() {
     const q = searchText.trim().toLowerCase();
@@ -343,9 +378,10 @@ async function openBatchTagDialog() {
       rangeBtn.textContent = '📌 区间连选';
     }
     onlyUngroupedBtn.classList.toggle('is-active', filterPrefix === '未分组');
-    applyTagBtn.textContent = `应用标签 (${selectedUids.size})`;
-    applyTagBtn.disabled = selectedUids.size === 0;
-    clearTagBtn.disabled = selectedUids.size === 0;
+    applyTagBtn.textContent = isBusy ? '处理中…' : `应用标签 (${selectedUids.size})`;
+    applyTagBtn.disabled = isBusy || selectedUids.size === 0;
+    clearTagBtn.disabled = isBusy || selectedUids.size === 0;
+    undoTagBtn.disabled = isBusy;
   }
 
   function handleRangePick(uid) {
@@ -370,7 +406,8 @@ async function openBatchTagDialog() {
     renderList();
   }
 
-  function renderList() {
+  function renderList(keepScroll = false) {
+    const prevScroll = keepScroll ? listWrap.scrollTop : 0;
     listWrap.textContent = '';
     const filtered = getFiltered();
     if (filtered.length === 0) {
@@ -412,6 +449,9 @@ async function openBatchTagDialog() {
       frag.appendChild(row);
     });
     listWrap.appendChild(frag);
+    if (keepScroll) {
+      listWrap.scrollTop = Math.min(prevScroll, listWrap.scrollHeight);
+    }
     syncUiState();
   }
 
@@ -448,11 +488,12 @@ async function openBatchTagDialog() {
     renderList();
   };
 
-  selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(); };
-  clearSelBtn.onclick = () => { selectedUids.clear(); renderList(); };
+  selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(true); };
+  clearSelBtn.onclick = () => { selectedUids.clear(); renderList(true); };
 
+  // 确认并入分组后：留在当前批量窗口原地刷新，方便连续分下一批
   applyTagBtn.onclick = async () => {
-    if (selectedUids.size === 0) return;
+    if (isBusy || selectedUids.size === 0) return;
     const cleanTag = normalizeTagName(tagInput.value);
     if (!cleanTag) {
       window.toastr?.warning?.('请先点击一个已有标签，或输入新标签名称！');
@@ -460,78 +501,103 @@ async function openBatchTagDialog() {
       return;
     }
 
-    const latestData = await wi.loadWorldInfo(bookName);
-    if (!latestData?.entries) return;
-    lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
+    isBusy = true;
+    syncUiState();
+    try {
+      const latestData = await wi.loadWorldInfo(bookName);
+      if (!latestData?.entries) return;
+      lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
 
-    let changed = 0;
-    selectedUids.forEach((uid) => {
-      const entry = latestData.entries[uid];
-      if (!entry) return;
-      const nextComment = buildTaggedTitle(entry.comment || '', cleanTag);
-      if (String(entry.comment || '').trim() !== nextComment) {
-        entry.comment = nextComment;
-        changed++;
+      let changed = 0;
+      selectedUids.forEach((uid) => {
+        const entry = latestData.entries[uid];
+        if (!entry) return;
+        const nextComment = buildTaggedTitle(entry.comment || '', cleanTag);
+        if (String(entry.comment || '').trim() !== nextComment) {
+          entry.comment = nextComment;
+          changed++;
+        }
+      });
+
+      if (changed === 0) {
+        window.toastr?.info?.(`选中的条目本来就已经在 [${cleanTag}] 分组中`);
+        return;
       }
-    });
 
-    if (changed === 0) {
-      window.toastr?.info?.(`选中的条目本来就已经在 [${cleanTag}] 分组中`);
-      return;
+      await saveAndRefreshBook(wi, bookName, latestData);
+      selectedUids.clear();
+      rangePicking = false;
+      rangeStartUid = null;
+      rebuildDataFromBook(latestData);
+      renderList(true);
+      window.toastr?.success?.(`已将 ${changed} 条条目归入 [${cleanTag}]，可继续勾选下一批`);
+    } finally {
+      isBusy = false;
+      syncUiState();
     }
-
-    await saveAndRefreshBook(wi, bookName, latestData);
-    window.toastr?.success?.(`已将 ${changed} 条条目归入 [${cleanTag}]（默认折叠）`);
-    closeDlg();
   };
 
   clearTagBtn.onclick = async () => {
-    if (selectedUids.size === 0) return;
-    const latestData = await wi.loadWorldInfo(bookName);
-    if (!latestData?.entries) return;
-    lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
+    if (isBusy || selectedUids.size === 0) return;
+    isBusy = true;
+    syncUiState();
+    try {
+      const latestData = await wi.loadWorldInfo(bookName);
+      if (!latestData?.entries) return;
+      lastTagBackup = { bookName, dataJson: JSON.stringify(latestData) };
 
-    let changed = 0;
-    selectedUids.forEach((uid) => {
-      const entry = latestData.entries[uid];
-      if (!entry) return;
-      const stripped = stripPrefixFromTitle(entry.comment || '');
-      if (String(entry.comment || '').trim() !== stripped) {
-        entry.comment = stripped;
-        changed++;
+      let changed = 0;
+      selectedUids.forEach((uid) => {
+        const entry = latestData.entries[uid];
+        if (!entry) return;
+        const stripped = stripPrefixFromTitle(entry.comment || '');
+        if (String(entry.comment || '').trim() !== stripped) {
+          entry.comment = stripped;
+          changed++;
+        }
+      });
+
+      if (changed === 0) {
+        window.toastr?.info?.('选中的条目本来就没有 [标签] 前缀');
+        return;
       }
-    });
 
-    if (changed === 0) {
-      window.toastr?.info?.('选中的条目本来就没有 [标签] 前缀');
-      return;
+      await saveAndRefreshBook(wi, bookName, latestData);
+      selectedUids.clear();
+      rangePicking = false;
+      rangeStartUid = null;
+      rebuildDataFromBook(latestData);
+      renderList(true);
+      window.toastr?.success?.(`已清除 ${changed} 条条目的标签，移回“未分组”`);
+    } finally {
+      isBusy = false;
+      syncUiState();
     }
-
-    await saveAndRefreshBook(wi, bookName, latestData);
-    window.toastr?.success?.(`已清除 ${changed} 条条目的标签，移回“未分组”`);
-    closeDlg();
   };
 
   undoTagBtn.onclick = async () => {
-    if (!lastTagBackup || lastTagBackup.bookName !== bookName) return;
+    if (isBusy || !lastTagBackup || lastTagBackup.bookName !== bookName) return;
     if (!window.confirm(`确定恢复「${bookName}」上次批量改标前的条目标题吗？`)) return;
-    const backupData = JSON.parse(lastTagBackup.dataJson);
-    lastTagBackup = null;
-    await saveAndRefreshBook(wi, bookName, backupData);
-    window.toastr?.success?.('已撤销上次批量改标！');
-    closeDlg();
+    isBusy = true;
+    syncUiState();
+    try {
+      const backupData = JSON.parse(lastTagBackup.dataJson);
+      lastTagBackup = null;
+      await saveAndRefreshBook(wi, bookName, backupData);
+      selectedUids.clear();
+      rangePicking = false;
+      rangeStartUid = null;
+      rebuildDataFromBook(backupData);
+      renderList(true);
+      window.toastr?.success?.('已撤销上次批量改标！');
+    } finally {
+      isBusy = false;
+      syncUiState();
+    }
   };
 
-  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeDlg(); });
-  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
-  dialog.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (e.target === dialog) {
-      const r = dialog.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDlg();
-    }
-  });
-
+  shieldDialogEvents(dialog, closeDlg);
+  rebuildDataFromBook(data);
   renderList();
   document.body.appendChild(dialog);
   if (typeof dialog.showModal === 'function') {
@@ -756,16 +822,7 @@ async function openBatchManagerDialog() {
     closeDlg();
   };
 
-  dialog.addEventListener('cancel', (e) => { e.preventDefault(); e.stopPropagation(); closeDlg(); });
-  ['pointerdown', 'touchstart'].forEach((evt) => dialog.addEventListener(evt, (e) => e.stopPropagation()));
-  dialog.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (e.target === dialog) {
-      const r = dialog.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDlg();
-    }
-  });
-
+  shieldDialogEvents(dialog, closeDlg);
   renderList();
   document.body.appendChild(dialog);
   if (typeof dialog.showModal === 'function') {
