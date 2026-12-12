@@ -5,6 +5,7 @@ let groupingEnabled = true;
 let wiModule = null;
 let lastDeletedBackup = null;
 let lastTagBackup = null;
+let lastRecBackup = null;
 let lastWiSig = '';
 let wiRunning = false;
 let wiBatchToggling = false;
@@ -124,7 +125,6 @@ function isWiEntryEnabled(entryEl, uidMetaMap = null) {
   return true;
 }
 
-// 彻底阻断弹窗内所有触摸/鼠标/焦点事件冒泡到 document，防止酒馆误关背后的世界书抽屉
 function shieldDialogEvents(dialog, closeFn) {
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault();
@@ -194,6 +194,346 @@ function docEl(tag, cls = '', text = '') {
   if (cls) el.className = cls;
   if (text) el.textContent = text;
   return el;
+}
+
+/* ==================== 🔒 世界书批量开关：不可递归 / 不可进一步递归 ==================== */
+async function openBatchRecursionDialog() {
+  const bookName = getCurrentBookName();
+  if (!bookName) {
+    window.toastr?.warning?.('请先在世界书下拉框里选一本世界书！');
+    return;
+  }
+  const wi = await getWiModule();
+  if (!wi) {
+    window.toastr?.error?.('未获取到酒馆 world-info 模块，请刷新页面后重试');
+    return;
+  }
+  const data = await wi.loadWorldInfo(bookName);
+  if (!data || !data.entries || typeof data.entries !== 'object') {
+    window.toastr?.warning?.('当前世界书没有条目或读取失败');
+    return;
+  }
+
+  document.getElementById('aviana-wi-rec-dialog')?.remove();
+
+  let entriesArr = [];
+  let prefixes = [];
+  const selectedUids = new Set();
+  let filterPrefix = '__ALL__';
+  let onlyGreenUnlocked = false;
+  let searchText = '';
+  let rangePicking = false;
+  let rangeStartUid = null;
+  let isBusy = false;
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'aviana-wi-rec-dialog';
+  dialog.className = 'aviana-modal-dialog aviana-wi-batch-dialog';
+
+  const closeDlg = () => {
+    try { if (dialog.open && typeof dialog.close === 'function') dialog.close(); } catch (_) {}
+    dialog.remove();
+  };
+
+  const head = docEl('div', 'aviana-qp-head');
+  const titleEl = docEl('div', 'aviana-modal-title', `🔒 批量递归设置：${bookName}`);
+  titleEl.style.marginBottom = '0';
+  titleEl.style.fontSize = '14px';
+  const closeBtn = docEl('button', 'aviana-btn', '✕');
+  closeBtn.type = 'button';
+  closeBtn.onclick = closeDlg;
+  head.append(titleEl, closeBtn);
+  dialog.appendChild(head);
+
+  const filterRow = docEl('div', 'aviana-qp-ctrl');
+  const searchInp = document.createElement('input');
+  searchInp.type = 'text';
+  searchInp.className = 'aviana-modal-input aviana-qp-search';
+  searchInp.placeholder = '搜索标题或内容关键词…';
+
+  const prefixSel = document.createElement('select');
+  prefixSel.className = 'aviana-select';
+  prefixSel.style.maxWidth = '135px';
+  filterRow.append(searchInp, prefixSel);
+  dialog.appendChild(filterRow);
+
+  const quickRow = docEl('div', 'aviana-toolbar-group');
+  const onlyGreenBtn = docEl('button', 'aviana-btn aviana-btn-mini', '只看绿灯未锁');
+  const selGreenBtn = docEl('button', 'aviana-btn aviana-btn-mini', '勾选绿灯');
+  const rangeBtn = docEl('button', 'aviana-btn aviana-btn-mini', '📌 区间连选');
+  const selectAllBtn = docEl('button', 'aviana-btn aviana-btn-mini', '全选当前');
+  const clearSelBtn = docEl('button', 'aviana-btn aviana-btn-mini', '取消全选');
+  const undoRecBtn = docEl('button', 'aviana-btn aviana-btn-mini', '↩️ 撤销改递归');
+  [onlyGreenBtn, selGreenBtn, rangeBtn, selectAllBtn, clearSelBtn, undoRecBtn].forEach((b) => { b.type = 'button'; });
+  quickRow.append(onlyGreenBtn, selGreenBtn, rangeBtn, selectAllBtn, clearSelBtn, undoRecBtn);
+  dialog.appendChild(quickRow);
+
+  const listWrap = docEl('div', 'aviana-wi-batch-list');
+  dialog.appendChild(listWrap);
+
+  const recFoot = docEl('div', '');
+  recFoot.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px dashed var(--SmartThemeBorderColor,rgba(128,128,128,0.25));';
+
+  const statRow = docEl('div', 'aviana-modal-actions');
+  const statSpan = docEl('span', 'aviana-page-info', '');
+  const pairBtns = docEl('div', 'aviana-modal-actions-group');
+  const bothOnBtn = docEl('button', 'aviana-btn is-active', '🔒 一键双开');
+  const bothOffBtn = docEl('button', 'aviana-btn', '🔓 一键双关');
+  bothOnBtn.type = 'button';
+  bothOffBtn.type = 'button';
+  pairBtns.append(bothOffBtn, bothOnBtn);
+  statRow.append(statSpan, pairBtns);
+
+  const singleRow = docEl('div', 'aviana-toolbar-group');
+  singleRow.style.justifyContent = 'flex-end';
+  const exclOnBtn = docEl('button', 'aviana-btn aviana-btn-mini', '开·不可递归');
+  const exclOffBtn = docEl('button', 'aviana-btn aviana-btn-mini', '关·不可递归');
+  const prevOnBtn = docEl('button', 'aviana-btn aviana-btn-mini', '开·不可进一步');
+  const prevOffBtn = docEl('button', 'aviana-btn aviana-btn-mini', '关·不可进一步');
+  [exclOnBtn, exclOffBtn, prevOnBtn, prevOffBtn].forEach((b) => { b.type = 'button'; });
+  singleRow.append(exclOnBtn, exclOffBtn, prevOnBtn, prevOffBtn);
+
+  recFoot.append(statRow, singleRow);
+  dialog.appendChild(recFoot);
+
+  function rebuildDataFromBook(bookData) {
+    entriesArr = Object.entries(bookData?.entries || {})
+      .map(([uid, entry]) => {
+        const rawComment = String(entry?.comment || '').trim();
+        return {
+          uid: String(uid),
+          numUid: parseInt(uid, 10) || 0,
+          title: rawComment || `(无标题 #${uid})`,
+          prefix: getPrefixFromTitle(rawComment),
+          content: String(entry?.content || '').replace(/\s+/g, ' ').trim(),
+          disabled: Boolean(entry?.disable),
+          constant: Boolean(entry?.constant),
+          excludeRecursion: Boolean(entry?.excludeRecursion),
+          preventRecursion: Boolean(entry?.preventRecursion),
+        };
+      })
+      .sort((a, b) => a.numUid - b.numUid);
+
+    prefixes = Array.from(new Set(entriesArr.map((e) => e.prefix))).sort((a, b) => {
+      if (a === '未分组') return -1;
+      if (b === '未分组') return 1;
+      if (a === '[通用]') return -1;
+      if (b === '[通用]') return 1;
+      return a.localeCompare(b, 'zh-CN');
+    });
+
+    if (filterPrefix !== '__ALL__' && !prefixes.includes(filterPrefix)) {
+      filterPrefix = '__ALL__';
+    }
+
+    prefixSel.textContent = '';
+    [{ v: '__ALL__', t: `全部分类 (${entriesArr.length})` }]
+      .concat(prefixes.map((p) => ({ v: p, t: `${p} (${entriesArr.filter((e) => e.prefix === p).length})` })))
+      .forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.v;
+        opt.textContent = o.t;
+        prefixSel.appendChild(opt);
+      });
+    prefixSel.value = filterPrefix;
+
+    undoRecBtn.style.display = lastRecBackup && lastRecBackup.bookName === bookName ? 'inline-flex' : 'none';
+  }
+
+  function getFiltered() {
+    const q = searchText.trim().toLowerCase();
+    return entriesArr.filter((it) => {
+      if (filterPrefix !== '__ALL__' && it.prefix !== filterPrefix) return false;
+      if (onlyGreenUnlocked && (it.constant || (it.excludeRecursion && it.preventRecursion))) return false;
+      if (q && !it.title.toLowerCase().includes(q) && !it.content.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function syncUiState() {
+    const filtered = getFiltered();
+    if (rangePicking) {
+      statSpan.textContent = rangeStartUid ? '📌 请点选区间【终点】条目' : '📌 请点选区间【起点】条目';
+      rangeBtn.classList.add('is-active');
+      rangeBtn.textContent = rangeStartUid ? '📌 请点终点' : '📌 请点起点';
+    } else {
+      statSpan.textContent = `显示 ${filtered.length} 条 · 已选 ${selectedUids.size} 条`;
+      rangeBtn.classList.remove('is-active');
+      rangeBtn.textContent = '📌 区间连选';
+    }
+    onlyGreenBtn.classList.toggle('is-active', onlyGreenUnlocked);
+    bothOnBtn.textContent = isBusy ? '保存中…' : `🔒 一键双开 (${selectedUids.size})`;
+    const noSel = isBusy || selectedUids.size === 0;
+    [bothOnBtn, bothOffBtn, exclOnBtn, exclOffBtn, prevOnBtn, prevOffBtn].forEach((b) => { b.disabled = noSel; });
+    undoRecBtn.disabled = isBusy;
+  }
+
+  function handleRangePick(uid) {
+    const filtered = getFiltered();
+    if (!rangeStartUid) {
+      rangeStartUid = uid;
+      renderList();
+      return;
+    }
+    const idx1 = filtered.findIndex((it) => it.uid === rangeStartUid);
+    const idx2 = filtered.findIndex((it) => it.uid === uid);
+    if (idx1 !== -1 && idx2 !== -1) {
+      const min = Math.min(idx1, idx2);
+      const max = Math.max(idx1, idx2);
+      for (let i = min; i <= max; i++) {
+        selectedUids.add(filtered[i].uid);
+      }
+      window.toastr?.info?.(`已连续勾选 ${max - min + 1} 条条目`);
+    }
+    rangePicking = false;
+    rangeStartUid = null;
+    renderList();
+  }
+
+  function renderList(keepScroll = false) {
+    const prevScroll = keepScroll ? listWrap.scrollTop : 0;
+    listWrap.textContent = '';
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      listWrap.appendChild(docEl('div', 'aviana-empty-tip', '没有符合条件的条目'));
+      syncUiState();
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach((it) => {
+      const row = docEl('label', 'aviana-wi-batch-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selectedUids.has(it.uid);
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedUids.add(it.uid);
+        else selectedUids.delete(it.uid);
+        row.classList.toggle('is-selected', cb.checked);
+        syncUiState();
+      });
+      if (cb.checked) row.classList.add('is-selected');
+      if (rangePicking && rangeStartUid === it.uid) row.classList.add('is-range-start');
+
+      row.addEventListener('click', (e) => {
+        if (!rangePicking) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleRangePick(it.uid);
+      });
+
+      const lightIcon = it.disabled ? '⚫' : it.constant ? '🔵' : '🟢';
+      const info = docEl('div', 'aviana-wi-batch-info');
+      const top = docEl('div', 'aviana-wi-batch-title');
+      top.textContent = `${lightIcon} #${it.uid} ${it.title}`;
+      const sub = docEl('div', 'aviana-wi-batch-sub');
+      const recStatus = `不可递归:${it.excludeRecursion ? '✅' : '❌'} · 不可进一步:${it.preventRecursion ? '✅' : '❌'}`;
+      const snippet = it.content ? ` ｜ ${it.content.slice(0, 22)}${it.content.length > 22 ? '…' : ''}` : '';
+      sub.textContent = `${recStatus}${snippet}`;
+      info.append(top, sub);
+
+      row.append(cb, info);
+      frag.appendChild(row);
+    });
+    listWrap.appendChild(frag);
+    if (keepScroll) {
+      listWrap.scrollTop = Math.min(prevScroll, listWrap.scrollHeight);
+    }
+    syncUiState();
+  }
+
+  async function applyRecursionPatch(patchObj, actionDesc) {
+    if (isBusy || selectedUids.size === 0) return;
+    isBusy = true;
+    syncUiState();
+    try {
+      const latestData = await wi.loadWorldInfo(bookName);
+      if (!latestData?.entries) return;
+      lastRecBackup = { bookName, dataJson: JSON.stringify(latestData) };
+
+      let changed = 0;
+      selectedUids.forEach((uid) => {
+        const entry = latestData.entries[uid];
+        if (!entry) return;
+        let dirty = false;
+        if (patchObj.excludeRecursion !== undefined && Boolean(entry.excludeRecursion) !== patchObj.excludeRecursion) {
+          entry.excludeRecursion = patchObj.excludeRecursion;
+          dirty = true;
+        }
+        if (patchObj.preventRecursion !== undefined && Boolean(entry.preventRecursion) !== patchObj.preventRecursion) {
+          entry.preventRecursion = patchObj.preventRecursion;
+          dirty = true;
+        }
+        if (dirty) changed++;
+      });
+
+      if (changed === 0) {
+        window.toastr?.info?.('所选条目原本就已是目标状态');
+        return;
+      }
+
+      await saveAndRefreshBook(wi, bookName, latestData);
+      selectedUids.clear();
+      rangePicking = false;
+      rangeStartUid = null;
+      rebuildDataFromBook(latestData);
+      renderList(true);
+      window.toastr?.success?.(`已为 ${changed} 条条目${actionDesc}`);
+    } finally {
+      isBusy = false;
+      syncUiState();
+    }
+  }
+
+  searchInp.addEventListener('input', () => { searchText = searchInp.value; rangeStartUid = null; renderList(); });
+  prefixSel.addEventListener('change', () => { filterPrefix = prefixSel.value; rangeStartUid = null; renderList(); });
+
+  onlyGreenBtn.onclick = () => { onlyGreenUnlocked = !onlyGreenUnlocked; rangeStartUid = null; renderList(); };
+  selGreenBtn.onclick = () => {
+    getFiltered().forEach((it) => { if (!it.constant) selectedUids.add(it.uid); });
+    renderList(true);
+  };
+  rangeBtn.onclick = () => { rangePicking = !rangePicking; rangeStartUid = null; renderList(); };
+  selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(true); };
+  clearSelBtn.onclick = () => { selectedUids.clear(); renderList(true); };
+
+  bothOnBtn.onclick = () => applyRecursionPatch({ excludeRecursion: true, preventRecursion: true }, '开启「不可递归 + 不可进一步递归」');
+  bothOffBtn.onclick = () => applyRecursionPatch({ excludeRecursion: false, preventRecursion: false }, '关闭「不可递归 + 不可进一步递归」');
+  exclOnBtn.onclick = () => applyRecursionPatch({ excludeRecursion: true }, '开启「不可递归」');
+  exclOffBtn.onclick = () => applyRecursionPatch({ excludeRecursion: false }, '关闭「不可递归」');
+  prevOnBtn.onclick = () => applyRecursionPatch({ preventRecursion: true }, '开启「不可进一步递归」');
+  prevOffBtn.onclick = () => applyRecursionPatch({ preventRecursion: false }, '关闭「不可进一步递归」');
+
+  undoRecBtn.onclick = async () => {
+    if (isBusy || !lastRecBackup || lastRecBackup.bookName !== bookName) return;
+    if (!window.confirm(`确定恢复「${bookName}」上次批量修改递归前的状态吗？`)) return;
+    isBusy = true;
+    syncUiState();
+    try {
+      const backupData = JSON.parse(lastRecBackup.dataJson);
+      lastRecBackup = null;
+      await saveAndRefreshBook(wi, bookName, backupData);
+      selectedUids.clear();
+      rangePicking = false;
+      rangeStartUid = null;
+      rebuildDataFromBook(backupData);
+      renderList(true);
+      window.toastr?.success?.('已撤销上次递归批量修改！');
+    } finally {
+      isBusy = false;
+      syncUiState();
+    }
+  };
+
+  shieldDialogEvents(dialog, closeDlg);
+  rebuildDataFromBook(data);
+  renderList();
+  document.body.appendChild(dialog);
+  if (typeof dialog.showModal === 'function') {
+    try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
+  } else {
+    dialog.setAttribute('open', '');
+  }
 }
 
 /* ==================== 🏷️ 世界书批量打标 / 移动分组弹窗 ==================== */
@@ -491,7 +831,6 @@ async function openBatchTagDialog() {
   selectAllBtn.onclick = () => { getFiltered().forEach((it) => selectedUids.add(it.uid)); renderList(true); };
   clearSelBtn.onclick = () => { selectedUids.clear(); renderList(true); };
 
-  // 确认并入分组后：留在当前批量窗口原地刷新，方便连续分下一批
   applyTagBtn.onclick = async () => {
     if (isBusy || selectedUids.size === 0) return;
     const cleanTag = normalizeTagName(tagInput.value);
@@ -864,6 +1203,17 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
     openBatchTagDialog();
   });
 
+  const recBatchBtn = document.createElement('button');
+  recBatchBtn.type = 'button';
+  recBatchBtn.className = 'aviana-btn';
+  recBatchBtn.textContent = '🔒 批量递归';
+  recBatchBtn.title = '批量开启或关闭所选条目的「不可递归」「不可进一步递归」';
+  recBatchBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBatchRecursionDialog();
+  });
+
   const batchBtn = document.createElement('button');
   batchBtn.type = 'button';
   batchBtn.className = 'aviana-btn';
@@ -877,6 +1227,7 @@ function renderToolbar(toolbar, allGroupNames, onRerender) {
 
   left.appendChild(toggleBtn);
   left.appendChild(tagBatchBtn);
+  left.appendChild(recBatchBtn);
   left.appendChild(batchBtn);
   toolbar.appendChild(left);
 
